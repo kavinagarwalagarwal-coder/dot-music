@@ -321,24 +321,24 @@ class GlassRimView(context: Context) : View(context) {
         val width = w.toFloat().coerceAtLeast(1f)
         gloss = LinearGradient(
             0f, 0f, 0f, height * 0.8f,
-            intArrayOf(Color.argb(44, 255, 255, 255), Color.argb(10, 255, 255, 255), Color.TRANSPARENT),
+            intArrayOf(Color.argb(56, 255, 255, 255), Color.argb(14, 255, 255, 255), Color.TRANSPARENT),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
         )
         sparkle = RadialGradient(
             width * 0.32f, -height * 0.1f, max(width * 0.55f, 1f),
-            intArrayOf(Color.argb(64, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP
+            intArrayOf(Color.argb(96, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP
         )
         foot = LinearGradient(
             0f, height * 0.42f, 0f, height,
-            intArrayOf(Color.TRANSPARENT, Color.argb(40, 0, 0, 0)),
+            intArrayOf(Color.TRANSPARENT, Color.argb(28, 0, 0, 0)),
             floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
         )
         rim = LinearGradient(
             0f, 0f, width * 0.55f, height,
             intArrayOf(
-                Color.argb(190, 255, 255, 255),
-                Color.argb(70, 255, 255, 255),
-                Color.argb(26, 255, 255, 255)
+                Color.argb(220, 255, 255, 255),
+                Color.argb(90, 255, 255, 255),
+                Color.argb(34, 255, 255, 255)
             ),
             floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP
         )
@@ -351,7 +351,7 @@ class GlassRimView(context: Context) : View(context) {
         val radius = radiusFor(w, h)
 
         if (live) {
-            fill.color = Color.argb((26 + 20f * lift).toInt(), 255, 255, 255)
+            fill.color = Color.argb((48 + 22f * lift).toInt(), 255, 255, 255)
             canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fill)
 
             sparkle?.let {
@@ -388,7 +388,7 @@ class GlassRimView(context: Context) : View(context) {
         val glow = rim
         if (live && glow != null) {
             edge.color = Color.WHITE
-            edge.alpha = (120 + 60f * lift).toInt().coerceIn(0, 255)
+            edge.alpha = (160 + 40f * lift).toInt().coerceIn(0, 255)
             edge.shader = glow
             canvas.drawRoundRect(0f, 0f, w, h, radius, radius, edge)
             edge.shader = null
