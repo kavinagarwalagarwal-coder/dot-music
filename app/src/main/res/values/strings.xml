@@ -29,6 +29,11 @@
     <string name="no_calls">No calls yet</string>
     <string name="section_recent">Recent</string>
     <string name="section_older">Older</string>
+    <string name="filter_all">All</string>
+    <string name="filter_missed">Missed</string>
+    <string name="filter_incoming">Incoming</string>
+    <string name="filter_outgoing">Outgoing</string>
+    <string name="layout_toggle">List or grid</string>
     <string name="no_stars">Star someone from their card</string>
     <string name="allow_contacts">Show contacts</string>
     <string name="allow_history">Show call history</string>
@@ -104,6 +109,28 @@
     <string name="no_recordings">No recordings yet</string>
     <string name="play">Play</string>
     <string name="delete">Delete</string>
+
+    <!-- Practice calls, blocking, announcements -->
+    <string name="simulated_call">Practice call</string>
+    <string name="fake_call">Practice call</string>
+    <string name="fake_call_note">Ring yourself as anyone, now or in a moment</string>
+    <string name="fake_call_body">Dot will ring with the name you choose, using your own ringtone and the dot record. Nobody is on the other end.</string>
+    <string name="fake_call_who">Who is calling?</string>
+    <string name="fake_default_caller">Someone</string>
+    <string name="fake_now">Ring now</string>
+    <string name="fake_in_15">In 15 seconds</string>
+    <string name="fake_scheduled">Practice call in %1$d seconds</string>
+    <string name="fake_note">There is nobody on this call.</string>
+    <string name="blocked_numbers">Blocked numbers</string>
+    <string name="no_blocked">Nothing blocked</string>
+    <string name="blocked_count">%1$d blocked</string>
+    <string name="font_size">Text size</string>
+    <string name="font_small">Small</string>
+    <string name="font_default">Default</string>
+    <string name="font_large">Large</string>
+    <string name="call_announcements">Call announcements</string>
+    <string name="announce_note">Say who is calling out loud</string>
+    <string name="announce_call">Call from %1$s</string>
 
     <!-- Settings -->
     <string name="section_phone">Phone</string>

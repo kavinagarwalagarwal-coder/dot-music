@@ -1,0 +1,278 @@
+package com.dotmusic.app
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * A call that never happened: the ring, the dot record, the beat, the answer button and a timer, all
+ * with nobody on the other end. Useful for getting out of a conversation, and a way to see the call
+ * screen without waiting for the phone to ring.
+ */
+class FakeCallActivity : Activity() {
+    private lateinit var aura: AuraBackdrop
+    private lateinit var record: DotRecord
+    private lateinit var status: TextView
+    private lateinit var ringingRow: LinearLayout
+    private lateinit var activeRow: LinearLayout
+
+    private var ringtone: Ringtone? = null
+    private var vibrator: Vibrator? = null
+    private var beat: RingBeat? = null
+    private var answered = false
+    private var startedAt = 0L
+    private var bottomInset = 0
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!answered) return
+            val seconds = (System.currentTimeMillis() - startedAt) / 1000L
+            status.text = clock(seconds)
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun dp(v: Float) = Glass.px(this, v)
+
+    private val caller: String get() = intent?.getStringExtra(EXTRA_NAME).orEmpty()
+        .ifBlank { getString(R.string.fake_default_caller) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        setContentView(buildUi())
+        startRinging()
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    private fun buildUi(): View {
+        val root = FrameLayout(this)
+        aura = AuraBackdrop(this)
+        root.addView(aura, FrameLayout.LayoutParams(-1, -1))
+
+        record = DotRecord(this).apply {
+            topReserve = dp(84f).toFloat()
+            bottomReserve = dp(250f).toFloat()
+            accent = Glass.RED
+            mono = Store.whiteDots(this@FakeCallActivity)
+            subtitle = getString(R.string.incoming).uppercase()
+        }
+        record.setTitle(caller)
+        root.addView(record, FrameLayout.LayoutParams(-1, -1))
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20f), 0, dp(16f), 0)
+        }
+        topBar.addView(
+            Glass.text(this, getString(R.string.simulated_call).uppercase(), 12f, Glass.MUTED, dot = true, spacing = 0.2f),
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        status = Glass.text(this, getString(R.string.incoming).uppercase(), 11f, Glass.INK, dot = true, spacing = 0.1f).apply {
+            gravity = Gravity.CENTER
+            background = Glass.panel(this@FakeCallActivity, 999f)
+            setPadding(dp(14f), 0, dp(14f), 0)
+        }
+        topBar.addView(status, LinearLayout.LayoutParams(-2, dp(32f)))
+        root.addView(topBar, FrameLayout.LayoutParams(-1, dp(52f), Gravity.TOP))
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = Glass.panel(this@FakeCallActivity, 32f, strength = 1.3f)
+            setPadding(dp(10f), dp(12f), dp(10f), dp(12f))
+        }
+
+        ringingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        ringingRow.addView(pill(getString(R.string.decline), Glass.RED, Glass.ON_RED) { finish() },
+            LinearLayout.LayoutParams(0, dp(54f), 1f).apply { setMargins(dp(5f), 0, dp(5f), 0) })
+        ringingRow.addView(pill(getString(R.string.answer), Color.WHITE, Glass.BG, filled = true) { answer() },
+            LinearLayout.LayoutParams(0, dp(54f), 1f).apply { setMargins(dp(5f), 0, dp(5f), 0) })
+        panel.addView(ringingRow, LinearLayout.LayoutParams(-1, -2))
+
+        activeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val end = TextView(this).apply {
+            text = getString(R.string.end_call).uppercase()
+            typeface = Glass.doto(this@FakeCallActivity)
+            textSize = 13f
+            letterSpacing = 0.16f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.ON_RED)
+            background = Glass.fill(this@FakeCallActivity, Glass.RED, 26f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.end_call)
+            setOnClickListener { Glass.tap(this); finish() }
+        }
+        activeRow.addView(end, LinearLayout.LayoutParams(-1, dp(50f)))
+        activeRow.addView(
+            Glass.text(this, getString(R.string.fake_note), 11f, Glass.DIM).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10f), 0, 0)
+            },
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        panel.addView(activeRow, LinearLayout.LayoutParams(-1, -2))
+
+        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION")
+            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
+            @Suppress("DEPRECATION")
+            val top = maxOf(insets.systemWindowInsetTop, cutout)
+            @Suppress("DEPRECATION")
+            bottomInset = insets.systemWindowInsetBottom
+            (topBar.layoutParams as FrameLayout.LayoutParams).topMargin = top
+            panel.layoutParams = (panel.layoutParams as FrameLayout.LayoutParams).apply {
+                setMargins(dp(12f), 0, dp(12f), bottomInset + dp(12f))
+            }
+            panel.requestLayout()
+            insets
+        }
+
+        panel.translationY = dp(72f).toFloat()
+        panel.alpha = 0f
+        panel.animate().translationY(0f).alpha(1f)
+            .setDuration(420).setInterpolator(Motion.spring).start()
+        return root
+    }
+
+    private fun pill(label: String, fill: Int, ink: Int, filled: Boolean = false, action: () -> Unit) =
+        TextView(this).apply {
+            text = label.uppercase()
+            typeface = Glass.doto(this@FakeCallActivity)
+            textSize = 12f
+            letterSpacing = 0.14f
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+            background = if (filled) Glass.fill(this@FakeCallActivity, fill, 26f)
+            else Glass.fill(this@FakeCallActivity, Glass.withAlpha(fill, 200), 26f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = label
+            Motion.press(this, 0.95f)
+            setOnClickListener { Glass.tap(this); action() }
+        }
+
+    // ---------------------------------------------------------------- the pretend call
+
+    private fun startRinging() {
+        beat = RingBeat(aura.matrix).also { it.start(this) }
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            val sound = RingtoneManager.getRingtone(this, uri)
+            if (sound != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) sound.isLooping = true
+                sound.play()
+                ringtone = sound
+            }
+        }
+        if (Store.vibrationEnabled(this)) {
+            vibrator = getSystemService(Vibrator::class.java)
+            runCatching {
+                vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0L, 700L, 900L), 0))
+            }
+        }
+        record.playing = true
+        record.progress = 0.12f
+    }
+
+    private fun stopRinging() {
+        runCatching { ringtone?.stop() }
+        ringtone = null
+        runCatching { vibrator?.cancel() }
+        beat?.stop()
+        beat = null
+    }
+
+    private fun answer() {
+        if (answered) return
+        answered = true
+        startedAt = System.currentTimeMillis()
+        stopRinging()
+        ringingRow.visibility = View.GONE
+        activeRow.visibility = View.VISIBLE
+        status.text = clock(0L)
+        record.subtitle = getString(R.string.in_call).uppercase()
+        record.progress = 0f
+        Motion.rise(activeRow, dp(16f).toFloat(), 260)
+        handler.post(tick)
+    }
+
+    private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)
+
+    /** Touches move the grid here too. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (::aura.isInitialized) aura.matrix.track(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Glass.tapListener = { view -> if (::aura.isInitialized) aura.matrix.rippleFrom(view) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Glass.tapListener = null
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        stopRinging()
+        super.onDestroy()
+    }
+
+    @Deprecated("A practice call has nothing to go back to.")
+    override fun onBackPressed() {
+        finish()
+    }
+
+    companion object {
+        private const val EXTRA_NAME = "com.dotmusic.app.FAKE_NAME"
+
+        fun intent(context: Context, name: String) =
+            Intent(context, FakeCallActivity::class.java).apply {
+                putExtra(EXTRA_NAME, name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+    }
+}

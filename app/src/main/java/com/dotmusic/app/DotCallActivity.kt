@@ -15,12 +15,14 @@ import android.os.Looper
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.VideoProfile
+import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Locale
 
 /**
  * The call screen: the contact's photo spinning as a record of dots, their name in dot type, the
@@ -46,6 +48,8 @@ class DotCallActivity : Activity() {
     private var padOpen = false
     private var recordOn: Boolean? = null
     private var beat: RingBeat? = null
+    private var tts: TextToSpeech? = null
+    private var announced = ""
 
     private var number = ""
     private var muteOn: Boolean? = null
@@ -386,6 +390,7 @@ class DotCallActivity : Activity() {
         status.setTextColor(if (held) Glass.AMBER else Glass.INK)
 
         val title = name?.takeIf { it.isNotBlank() } ?: number.ifBlank { getString(R.string.unknown_caller) }
+        if (incoming) announce(title)
         val accent = when {
             held -> Glass.AMBER
             active || incoming -> Glass.RED
@@ -464,6 +469,19 @@ class DotCallActivity : Activity() {
 
     private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)
 
+    /** Says who is calling, once, when the setting is on and the name is known. */
+    private fun announce(who: String) {
+        if (!Store.announceCaller(this) || who.isBlank() || announced == who) return
+        announced = who
+        val engine = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale.getDefault()
+                tts?.speak(getString(R.string.announce_call, who), TextToSpeech.QUEUE_FLUSH, null, "caller")
+            }
+        }
+        tts = engine
+    }
+
     /** The contact's name and photo: Dot's own photo first, then the address book's. */
     private fun lookUp(handle: String) {
         if (handle.isBlank() || lookedUp == handle) return
@@ -541,6 +559,11 @@ class DotCallActivity : Activity() {
     override fun onDestroy() {
         beat?.stop()
         beat = null
+        tts?.let { engine ->
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+        }
+        tts = null
         if (CallRecorder.active) CallRecorder.stop(this)
         super.onDestroy()
     }

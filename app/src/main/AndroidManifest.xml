@@ -54,6 +54,15 @@
             android:label="@string/settings_title"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- A call that never happened, for practice or for leaving a conversation. -->
+        <activity
+            android:name=".FakeCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <activity
             android:name=".DotCallActivity"
             android:exported="false"

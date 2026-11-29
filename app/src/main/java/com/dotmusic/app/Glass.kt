@@ -178,7 +178,7 @@ object Glass {
         medium: Boolean = false
     ) = TextView(c).apply {
         text = content
-        textSize = size
+        textSize = size * Store.fontScale(c)
         setTextColor(color)
         typeface = when {
             dot -> doto(c)
@@ -192,7 +192,7 @@ object Glass {
     fun display(c: Context, content: CharSequence, size: Float = 32f, color: Int = INK): TextView =
         TextView(c).apply {
             text = content
-            textSize = size
+            textSize = size * Store.fontScale(c)
             setTextColor(color)
             typeface = serif(c)
             letterSpacing = -0.01f
@@ -205,7 +205,7 @@ object Glass {
     fun section(c: Context, content: CharSequence, color: Int = MUTED): TextView =
         TextView(c).apply {
             text = content
-            textSize = 12.5f
+            textSize = 12.5f * Store.fontScale(c)
             setTextColor(color)
             typeface = sans(c)
             letterSpacing = 0.01f

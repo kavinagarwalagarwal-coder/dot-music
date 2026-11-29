@@ -10,6 +10,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -29,7 +31,12 @@ class SettingsActivity : Activity() {
     private lateinit var aura: AuraBackdrop
     private lateinit var column: LinearLayout
     private lateinit var recordingsRow: LinearLayout
+    private lateinit var fakeRow: LinearLayout
+    private lateinit var blockedRow: LinearLayout
+    private lateinit var fontRow: LinearLayout
+    private lateinit var announceRow: LinearLayout
     private var player: MediaPlayer? = null
+    private val handler = Handler(Looper.getMainLooper())
     private lateinit var phoneRow: LinearLayout
     private lateinit var dotsRow: LinearLayout
     private lateinit var speedDialRow: LinearLayout
@@ -71,6 +78,7 @@ class SettingsActivity : Activity() {
 
     override fun onDestroy() {
         stopPlayer()
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -125,10 +133,16 @@ class SettingsActivity : Activity() {
         phoneRow = setting(getString(R.string.default_phone), "", "PH") { requestDialerRole() }
         speedDialRow = setting(getString(R.string.speed_dial_desc), speedDialNote(), "1") { pickSpeedDial() }
         recordingsRow = setting(getString(R.string.call_recordings), recordingsNote(), "RC") { showRecordings() }
-        list.addView(group(phoneRow, speedDialRow, recordingsRow, infoLine(getString(R.string.voicemail_longpress))))
+        fakeRow = setting(getString(R.string.fake_call), getString(R.string.fake_call_note), "FC") { pickFakeCall() }
+        blockedRow = setting(getString(R.string.blocked_numbers), blockedNote(), "BL") { showBlocked() }
+        list.addView(
+            group(phoneRow, speedDialRow, recordingsRow, fakeRow, blockedRow, infoLine(getString(R.string.voicemail_longpress)))
+        )
         rows += phoneRow
         rows += speedDialRow
         rows += recordingsRow
+        rows += fakeRow
+        rows += blockedRow
 
         list.addView(section(getString(R.string.section_look)))
         dotsRow = setting(getString(R.string.white_dots), "", "DO") {
@@ -137,10 +151,14 @@ class SettingsActivity : Activity() {
         }
         hapticsRow = setting(getString(R.string.haptics), hapticsNote(), "HA") { toggleHaptics() }
         vibrationRow = setting(getString(R.string.vibration), vibrationNote(), "VI") { toggleVibration() }
-        list.addView(group(dotsRow, hapticsRow, vibrationRow))
+        fontRow = setting(getString(R.string.font_size), fontNote(), "AA") { cycleFont() }
+        announceRow = setting(getString(R.string.call_announcements), announceNote(), "AN") { toggleAnnounce() }
+        list.addView(group(dotsRow, hapticsRow, vibrationRow, fontRow, announceRow))
         rows += dotsRow
         rows += hapticsRow
         rows += vibrationRow
+        rows += fontRow
+        rows += announceRow
 
         list.addView(section(getString(R.string.section_missed)))
         missedNotificationsRow = setting(getString(R.string.missed_notifications), missedNotificationsNote(), "MI") { toggleMissedNotifications() }
@@ -244,6 +262,109 @@ class SettingsActivity : Activity() {
         notes[badgeRow]?.text = badgeNote()
         notes[missedSoundRow]?.text = missedSoundNote()
         notes[recordingsRow]?.text = recordingsNote()
+        notes[fakeRow]?.text = getString(R.string.fake_call_note)
+        notes[blockedRow]?.text = blockedNote()
+        notes[fontRow]?.text = fontNote()
+        notes[announceRow]?.text = announceNote()
+    }
+
+    // ---------------------------------------------------------------- pretend calls and blocking
+
+    /** Who to ring as, and how soon: now, or fifteen seconds from now. */
+    private fun pickFakeCall() {
+        val edit = EditText(this).apply {
+            hint = getString(R.string.fake_call_who)
+            setText(Store.fakeName(this@SettingsActivity))
+            setSingleLine()
+            textSize = 18f
+            setTextColor(Glass.INK)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.fake_call)
+            .setMessage(R.string.fake_call_body)
+            .setView(edit)
+            .setPositiveButton(R.string.fake_now) { _, _ -> ringFake(edit.text.toString(), 0L) }
+            .setNeutralButton(R.string.fake_in_15) { _, _ -> ringFake(edit.text.toString(), 15_000L) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun ringFake(name: String, delay: Long) {
+        val who = name.trim().ifEmpty { getString(R.string.fake_default_caller) }
+        Store.setFakeName(this, who)
+        if (delay <= 0L) {
+            startActivity(FakeCallActivity.intent(this, who))
+            return
+        }
+        Toast.makeText(this, getString(R.string.fake_scheduled, 15), Toast.LENGTH_SHORT).show()
+        handler.postDelayed(
+            { if (!isFinishing && !isDestroyed) startActivity(FakeCallActivity.intent(this, who)) },
+            delay
+        )
+    }
+
+    private fun blockedNote(): String {
+        val count = Store.blocked(this).size
+        return if (count == 0) getString(R.string.no_blocked) else getString(R.string.blocked_count, count)
+    }
+
+    private fun showBlocked() {
+        val keys = Store.blocked(this).sorted()
+        if (keys.isEmpty()) {
+            Toast.makeText(this, R.string.no_blocked, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.blocked_numbers)
+            .setView(scroll)
+            .setNegativeButton(R.string.close, null)
+            .create()
+        keys.forEach { key ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8f), dp(8f), dp(4f), dp(8f))
+            }
+            row.addView(Glass.text(this, key, 14f, Glass.INK), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(recordingAction(getString(R.string.unblock)) {
+                Store.toggleBlocked(this, key)
+                dialog.dismiss()
+                refreshRows()
+                Toast.makeText(this, R.string.unblocked_toast, Toast.LENGTH_SHORT).show()
+            })
+            list.addView(row)
+            list.addView(Glass.divider(this))
+        }
+        dialog.show()
+    }
+
+    private fun fontNote(): String = when {
+        Store.fontScale(this) < 0.95f -> getString(R.string.font_small)
+        Store.fontScale(this) > 1.05f -> getString(R.string.font_large)
+        else -> getString(R.string.font_default)
+    }
+
+    private fun cycleFont() {
+        val next = when {
+            Store.fontScale(this) < 0.95f -> 1f
+            Store.fontScale(this) > 1.05f -> 0.9f
+            else -> 1.12f
+        }
+        Store.setFontScale(this, next)
+        refreshRows()
+    }
+
+    private fun announceNote(): String =
+        if (Store.announceCaller(this)) getString(R.string.setting_on) else getString(R.string.setting_off)
+
+    private fun toggleAnnounce() {
+        Store.setAnnounceCaller(this, !Store.announceCaller(this))
+        refreshRows()
     }
 
     private fun recordingsNote(): String {

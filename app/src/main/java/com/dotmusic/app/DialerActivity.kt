@@ -73,6 +73,9 @@ class DialerActivity : Activity() {
     private var activeMatch: ContactGroup? = null
     private var searchToken = 0
     private var bottomInset = 0
+    private var logFilter = 0
+    private var peopleGrid = false
+    private val filterViews = ArrayList<TextView>()
     private val systemPhotos = android.util.LruCache<String, Bitmap>(48)
 
     private val density get() = resources.displayMetrics.density
@@ -81,6 +84,8 @@ class DialerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        logFilter = Store.logFilter(this)
+        peopleGrid = Store.peopleGrid(this)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Glass.BG
         @Suppress("DEPRECATION")
@@ -180,7 +185,7 @@ class DialerActivity : Activity() {
         content.addView(header(), LinearLayout.LayoutParams(-1, -2))
 
         keypadPage = buildKeypad()
-        recentsPage = buildListPage { recentsList = it }
+        recentsPage = buildRecentsPage()
         contactsPage = buildContactsPage()
         starsPage = buildListPage { starsGrid = it }
         pages = FrameLayout(this)
@@ -660,6 +665,62 @@ class DialerActivity : Activity() {
         return page
     }
 
+    /**
+     * Recents with a quiet filter row above them: everything, or just the calls you missed, took or
+     * made. The choice is remembered, so the list opens the way you left it.
+     */
+    private fun buildRecentsPage(): View {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val labels = listOf(
+            R.string.filter_all, R.string.filter_missed, R.string.filter_incoming, R.string.filter_outgoing
+        )
+        labels.forEachIndexed { i, res ->
+            val chip = TextView(this).apply {
+                text = getString(res)
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(14f), 0, dp(14f), 0)
+                isClickable = true
+                isFocusable = true
+                Motion.press(this, 0.95f)
+                setOnClickListener {
+                    if (logFilter == i) return@setOnClickListener
+                    Glass.tap(this)
+                    logFilter = i
+                    Store.setLogFilter(this@DialerActivity, i)
+                    paintFilters()
+                    fillRecents()
+                }
+            }
+            filterViews += chip
+            bar.addView(chip, LinearLayout.LayoutParams(-2, dp(34f)).apply {
+                setMargins(if (i == 0) 0 else dp(6f), 0, 0, 0)
+            })
+        }
+        paintFilters()
+        page.addView(bar, LinearLayout.LayoutParams(-1, -2))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+        }
+        recentsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(recentsList, FrameLayout.LayoutParams(-1, -2))
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
+        return page
+    }
+
+    private fun paintFilters() {
+        filterViews.forEachIndexed { i, chip ->
+            val on = i == logFilter
+            chip.background = if (on) Glass.fill(this, Glass.blend(Glass.CARD, Color.WHITE, 0.2f), 999f)
+            else Glass.panel(this, 999f)
+            chip.setTextColor(if (on) Glass.INK else Glass.MUTED)
+        }
+    }
+
     private fun buildContactsPage(): View {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         search = EditText(this).apply {
@@ -678,7 +739,31 @@ class DialerActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = renderPeople(s?.toString().orEmpty())
             })
         }
-        page.addView(search, LinearLayout.LayoutParams(-1, dp(48f)))
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        searchRow.addView(search, LinearLayout.LayoutParams(0, dp(48f), 1f))
+        val layoutToggle = TextView(this).apply {
+            text = if (peopleGrid) "☰" else "▦"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.INK)
+            background = Glass.panel(this@DialerActivity, 999f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.layout_toggle)
+            Motion.press(this, 0.94f)
+            setOnClickListener {
+                Glass.tap(this)
+                peopleGrid = !peopleGrid
+                Store.setPeopleGrid(this@DialerActivity, peopleGrid)
+                text = if (peopleGrid) "☰" else "▦"
+                renderPeople(search.text.toString())
+            }
+        }
+        searchRow.addView(layoutToggle, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { leftMargin = dp(8f) })
+        page.addView(searchRow, LinearLayout.LayoutParams(-1, -2))
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -714,13 +799,23 @@ class DialerActivity : Activity() {
     private fun renderRecents(rows: List<Contacts.Recent>) {
         recentsList.removeAllViews()
         if (rows.isEmpty()) { recentsList.addView(empty(getString(R.string.no_calls))); return }
-        val merged = rows.groupBy { it.key }.mapValues { it.value.first() }.toList()
+        val shown = when (logFilter) {
+            1 -> rows.filter { missedType(it.type) }
+            2 -> rows.filter { it.type == android.provider.CallLog.Calls.INCOMING_TYPE }
+            3 -> rows.filter { it.type == android.provider.CallLog.Calls.OUTGOING_TYPE }
+            else -> rows
+        }
+        if (shown.isEmpty()) {
+            recentsList.addView(empty(getString(R.string.no_calls)))
+            return
+        }
+        val merged = shown.groupBy { it.key }.mapValues { it.value.first() }.toList()
             .sortedByDescending { it.second.date }
         val now = System.currentTimeMillis()
         val week = 7L * 24 * 60 * 60 * 1000
         val entered = ArrayList<View>()
-        recentHalf(getString(R.string.section_recent), merged.filter { now - it.second.date < week }, rows, entered)
-        recentHalf(getString(R.string.section_older), merged.filter { now - it.second.date >= week }, rows, entered)
+        recentHalf(getString(R.string.section_recent), merged.filter { now - it.second.date < week }, shown, entered)
+        recentHalf(getString(R.string.section_older), merged.filter { now - it.second.date >= week }, shown, entered)
         Motion.enterAll(entered.take(16))
     }
 
@@ -788,6 +883,7 @@ class DialerActivity : Activity() {
                 (digits.isNotEmpty() && it.numbers.any { num -> num.filter { c -> c.isDigit() }.contains(digits) })
         }
         if (shown.isEmpty()) { contactsList.addView(empty(getString(R.string.no_contacts))); return }
+        if (peopleGrid) { renderPeopleGrid(shown); return }
         val cards = ArrayList<View>()
         shown.take(80).forEach { group ->
             val numbersText = group.numbers.distinct().joinToString(", ") { it }
@@ -801,6 +897,31 @@ class DialerActivity : Activity() {
         grouped(cards, contactsList)
         Motion.enterAll(cards.take(12))
     }
+
+    /** People as a grid of faces, four to a line, for when names are easier to recognise as faces. */
+    private fun renderPeopleGrid(shown: List<ContactGroup>) {
+        val lines = ArrayList<View>()
+        shown.take(80).chunked(4).forEach { chunk ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            chunk.forEach { group ->
+                line.addView(starCell(group), LinearLayout.LayoutParams(0, dp(104f), 1f).apply {
+                    setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                })
+            }
+            repeat(4 - chunk.size) {
+                line.addView(View(this), LinearLayout.LayoutParams(0, dp(104f), 1f).apply {
+                    setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                })
+            }
+            lines += line
+            contactsList.addView(line, LinearLayout.LayoutParams(-1, -2))
+        }
+        Motion.enterAll(lines, 26, 12f)
+    }
+
+    private fun missedType(type: Int) = type == android.provider.CallLog.Calls.MISSED_TYPE ||
+        type == android.provider.CallLog.Calls.REJECTED_TYPE ||
+        type == android.provider.CallLog.Calls.BLOCKED_TYPE
 
     private fun fillStars() {
         starsGrid.removeAllViews()
@@ -1084,6 +1205,9 @@ class DialerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
+        extras.addView(tool(getString(R.string.fake_call)) {
+            startActivity(FakeCallActivity.intent(this@DialerActivity, group.name))
+        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
         val blockedNow = Store.blocked(this).contains(group.mainKey)
         extras.addView(tool(
             if (blockedNow) getString(R.string.unblock) else getString(R.string.block),

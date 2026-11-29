@@ -67,6 +67,26 @@ object Store {
     fun speedDial(c: Context): String? = prefs(c).getString("speed_dial", null)
     fun setSpeedDial(c: Context, number: String?) = prefs(c).edit().putString("speed_dial", number).apply()
 
+    /** How much larger or smaller every label is drawn than its design size. */
+    fun fontScale(c: Context): Float = prefs(c).getFloat("font_scale", 1f).coerceIn(0.8f, 1.25f)
+    fun setFontScale(c: Context, scale: Float) = prefs(c).edit().putFloat("font_scale", scale).apply()
+
+    /** People as a list of rows, or as a grid of faces. */
+    fun peopleGrid(c: Context) = prefs(c).getBoolean("people_grid", false)
+    fun setPeopleGrid(c: Context, grid: Boolean) = prefs(c).edit().putBoolean("people_grid", grid).apply()
+
+    /** Says who is calling out loud before you reach the phone. */
+    fun announceCaller(c: Context) = prefs(c).getBoolean("announce", false)
+    fun setAnnounceCaller(c: Context, on: Boolean) = prefs(c).edit().putBoolean("announce", on).apply()
+
+    /** The name the practice call rings with, remembered between times. */
+    fun fakeName(c: Context): String = prefs(c).getString("fake_name", "") ?: ""
+    fun setFakeName(c: Context, name: String) = prefs(c).edit().putString("fake_name", name).apply()
+
+    /** The last call-log filter the recents page was left on. */
+    fun logFilter(c: Context): Int = prefs(c).getInt("log_filter", 0)
+    fun setLogFilter(c: Context, filter: Int) = prefs(c).edit().putInt("log_filter", filter).apply()
+
 }
 
 /**
