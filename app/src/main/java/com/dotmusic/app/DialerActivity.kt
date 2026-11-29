@@ -1199,7 +1199,9 @@ class DialerActivity : Activity() {
             if (address.isBlank()) {
                 WhatsApp.videoCall(this@DialerActivity, group.mainNumber)
             } else {
-                startActivity(VideoCallActivity.intent(this@DialerActivity, address, group.name))
+                startActivity(
+                    VideoCallActivity.intent(this@DialerActivity, address, group.name, group.mainNumber)
+                )
             }
         }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
         card.addView(actions, LinearLayout.LayoutParams(-1, -2))

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -39,6 +40,7 @@ class VideoCallActivity : Activity() {
 
     private val address: String get() = intent?.getStringExtra(EXTRA_URL).orEmpty()
     private val who: String get() = intent?.getStringExtra(EXTRA_NAME).orEmpty()
+    private val digits: String get() = intent?.getStringExtra(EXTRA_NUMBER).orEmpty()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,7 +112,9 @@ class VideoCallActivity : Activity() {
             setPadding(dp(16f), 0, dp(6f), 0)
             isClickable = true
         }
-        bar.addView(Glass.text(this, who.ifBlank { getString(R.string.video_call_title) }, 13f, Glass.INK).apply {
+        // Who this call is for, so the address is never the same blank room for everyone.
+        val label = listOf(who, digits).filter { it.isNotBlank() }.joinToString(" · ")
+        bar.addView(Glass.text(this, label.ifBlank { getString(R.string.video_call_title) }, 13f, Glass.INK).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -191,12 +195,30 @@ class VideoCallActivity : Activity() {
     companion object {
         private const val EXTRA_URL = "com.dotmusic.app.VIDEO_URL"
         private const val EXTRA_NAME = "com.dotmusic.app.VIDEO_NAME"
+        private const val EXTRA_NUMBER = "com.dotmusic.app.VIDEO_NUMBER"
         private const val REQ_MEDIA = 47
 
-        fun intent(context: Context, url: String, name: String) =
+        fun intent(context: Context, url: String, name: String, number: String) =
             Intent(context, VideoCallActivity::class.java).apply {
-                putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_URL, withContact(url, name, number))
                 putExtra(EXTRA_NAME, name)
+                putExtra(EXTRA_NUMBER, clean(number))
             }
+
+        private fun clean(number: String) = number.trim().filter { it.isDigit() || it == '+' }
+
+        /**
+         * The configured address carrying the contact: `?name=` and `?number=` are appended to it,
+         * so every person gets a different address. A Call page only has a room once its server has
+         * made one, so these label the call rather than mint room for the other side.
+         */
+        private fun withContact(url: String, name: String, number: String): String {
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return url
+            val builder = runCatching { Uri.parse(url).buildUpon() }.getOrNull() ?: return url
+            if (name.isNotBlank()) builder.appendQueryParameter("name", name.trim())
+            val digits = clean(number)
+            if (digits.isNotBlank()) builder.appendQueryParameter("number", digits)
+            return builder.build().toString()
+        }
     }
 }
