@@ -22,6 +22,7 @@ import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -69,6 +70,9 @@ class DialerActivity : Activity() {
     private var nameToken = 0
     private var pendingCall: String? = null
     private var sheet: View? = null
+    private var noteField: EditText? = null
+    private var noteKey: String? = null
+    private var noteTask: Runnable? = null
     private var pickingFor: ContactGroup? = null
     private var activeMatch: ContactGroup? = null
     private var searchToken = 0
@@ -122,6 +126,7 @@ class DialerActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Glass.tapListener = null
+        persistNote()
     }
 
     override fun onStop() {
@@ -1146,20 +1151,62 @@ class DialerActivity : Activity() {
     private fun openGroup(group: ContactGroup) {
         closeSheet()
         activeMatch = null
-        val dim = android.graphics.drawable.ColorDrawable(Color.argb(0, 0, 0, 0))
         val overlay = FrameLayout(this).apply {
-            background = dim
+            background = android.graphics.drawable.ColorDrawable(Glass.BG)
             isClickable = true
-            setOnClickListener { closeSheet() }
         }
+        overlay.addView(AuraBackdrop(this), FrameLayout.LayoutParams(-1, -1))
+
+        // A whole page now: its own header, its own scroll, and the actions pinned at the foot.
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        overlay.addView(page, FrameLayout.LayoutParams(-1, -1))
+        overlay.setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION")
+            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
+            @Suppress("DEPRECATION")
+            val top = maxOf(insets.systemWindowInsetTop, cutout)
+            @Suppress("DEPRECATION")
+            val bottom = insets.systemWindowInsetBottom
+            page.setPadding(0, top + dp(6f), 0, bottom + dp(8f))
+            insets
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20f), 0, dp(18f), dp(4f))
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(Glass.text(this, "DOT", 9f, Glass.RED, dot = true, spacing = 0.22f).apply {
+            setPadding(dp(2f), 0, 0, dp(4f))
+        })
+        titles.addView(Glass.display(this, getString(R.string.contact_title), 26f))
+        header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.MUTED)
+            background = Glass.panel(this@DialerActivity, 999f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.close)
+            Motion.press(this, 0.94f)
+            setOnClickListener { Glass.tap(this); closeSheet() }
+        }, LinearLayout.LayoutParams(dp(42f), dp(42f)))
+        page.addView(header, LinearLayout.LayoutParams(-1, -2))
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Glass.card(this@DialerActivity, 28f)
-            clipToOutline = true
-            setPadding(dp(14f), dp(14f), dp(14f), dp(20f))
-            isClickable = true
-            setOnClickListener { }
+            setPadding(dp(18f), dp(4f), dp(18f), dp(18f))
         }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(card, FrameLayout.LayoutParams(-1, -2))
+        }
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val record = DotRecord(this).apply {
             showInfo = false
@@ -1169,7 +1216,7 @@ class DialerActivity : Activity() {
             setTitle(group.name)
         }
         record.setArt(ContactPhotos.load(this, group.key), animate = false)
-        card.addView(record, LinearLayout.LayoutParams(-1, dp(170f)))
+        card.addView(record, LinearLayout.LayoutParams(-1, dp(210f)))
 
         card.addView(Glass.display(this, group.name, 25f).apply {
             gravity = Gravity.CENTER
@@ -1193,16 +1240,21 @@ class DialerActivity : Activity() {
             })
         }
 
+        card.addView(notesCard(group), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16f) })
+        card.addView(Glass.text(this, getString(R.string.contact_note_local), 11.5f, Glass.DIM).apply {
+            setPadding(dp(4f), dp(8f), dp(4f), 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         actions.addView(pill(getString(R.string.call), Glass.RED, Glass.ON_RED, filled = true) {
             dialTarget(group.mainNumber)
-        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
+        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), 0, dp(4f), 0) })
         actions.addView(pill(getString(R.string.message), Color.WHITE, Glass.INK) {
             message(group.mainNumber)
-        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
+        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), 0, dp(4f), 0) })
         actions.addView(pill(getString(R.string.video_call), Color.WHITE, Glass.INK) {
             // A configured Call address keeps the call in Dot; without one it goes to WhatsApp.
             val address = Store.callUrl(this@DialerActivity)
@@ -1213,8 +1265,9 @@ class DialerActivity : Activity() {
                     VideoCallActivity.intent(this@DialerActivity, address, group.name, group.mainNumber)
                 )
             }
-        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
-        card.addView(actions, LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), 0, dp(4f), 0) })
+        actions.setPadding(dp(16f), dp(10f), dp(16f), dp(6f))
+        page.addView(actions, LinearLayout.LayoutParams(-1, -2))
 
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1284,24 +1337,14 @@ class DialerActivity : Activity() {
         }
         card.addView(extras, LinearLayout.LayoutParams(-1, -2))
 
-        overlay.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(14f), 0, dp(14f), bottomInset + dp(14f))
-        })
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        android.animation.ValueAnimator.ofInt(0, 214).apply {
-            duration = 240
-            addUpdateListener { anim ->
-                dim.alpha = (anim.animatedValue as Int).coerceIn(0, 255)
-                overlay.invalidate()
-            }
-            start()
-        }
-        card.alpha = 0f
-        card.translationY = dp(44f).toFloat()
-        card.scaleX = 0.94f
-        card.scaleY = 0.94f
-        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-            .setDuration(300).setInterpolator(Motion.spring).start()
+        overlay.requestApplyInsets()
+        // The keypad never resizes, but a note needs to stay above the keyboard.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        page.alpha = 0f
+        page.translationY = dp(26f).toFloat()
+        page.animate().alpha(1f).translationY(0f)
+            .setDuration(280).setInterpolator(Motion.out).start()
         sheet = overlay
 
         // The address-book photo is turned into dots off the main thread, then fades in.
@@ -1379,9 +1422,82 @@ class DialerActivity : Activity() {
             setOnClickListener { Glass.tap(this); action() }
         }
 
+    /**
+     * The note under a contact: a plain field on the card, saved shortly after the last keystroke
+     * and kept in [Store] by the contact's key, so it comes back the next time the card opens.
+     */
+    private fun notesCard(group: ContactGroup): View {
+        val card = Glass.group(this, 18f)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(12f), dp(16f), 0)
+        }
+        head.addView(Glass.label(this, getString(R.string.contact_notes)), LinearLayout.LayoutParams(0, -2, 1f))
+        val status = Glass.text(this, "", 11f, Glass.DIM)
+        head.addView(status)
+        card.addView(head, LinearLayout.LayoutParams(-1, -2))
+
+        val field = EditText(this).apply {
+            hint = getString(R.string.contact_note_hint)
+            setText(Store.note(this@DialerActivity, group.key))
+            textSize = 15f
+            setTextColor(Glass.INK)
+            setHintTextColor(Glass.DIM)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+            maxLines = 6
+            background = null
+            setPadding(dp(16f), dp(6f), dp(16f), dp(12f))
+            setLineSpacing(dp(3f).toFloat(), 1f)
+        }
+        card.addView(field, LinearLayout.LayoutParams(-1, -2))
+        noteField = field
+        noteKey = group.key
+
+        val save = Runnable {
+            Store.setNote(this, group.key, field.text.toString())
+            status.text = getString(R.string.contact_note_saved)
+            status.animate().cancel()
+            status.alpha = 1f
+            status.postDelayed({ status.animate().alpha(0f).setDuration(500).start() }, 1400)
+        }
+        noteTask = save
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                field.removeCallbacks(save)
+                status.text = ""
+            }
+            override fun afterTextChanged(s: Editable?) {
+                field.removeCallbacks(save)
+                field.postDelayed(save, 550)
+            }
+        })
+        return card
+    }
+
+    /** Writes whatever the note field holds now, so closing the page never loses it. */
+    private fun persistNote() {
+        val field = noteField ?: return
+        val key = noteKey ?: return
+        noteTask?.let { field.removeCallbacks(it) }
+        Store.setNote(this, key, field.text.toString())
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(field.windowToken, 0)
+        noteField = null
+        noteKey = null
+        noteTask = null
+    }
+
     private fun closeSheet() {
+        persistNote()
         val open = sheet ?: return
         sheet = null
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         open.animate().alpha(0f).setDuration(160).withEndAction { root.removeView(open) }.start()
     }
 

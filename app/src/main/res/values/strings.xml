@@ -58,6 +58,11 @@
     <string name="copied">Number copied</string>
     <string name="photo_failed">Could not use that photo</string>
     <string name="primary">Primary</string>
+    <string name="contact_title">Contact</string>
+    <string name="contact_notes">Notes</string>
+    <string name="contact_note_hint">Anything worth remembering</string>
+    <string name="contact_note_saved">Saved</string>
+    <string name="contact_note_local">Kept on this phone only, and saved as you type.</string>
     <string name="block">Block</string>
     <string name="unblock">Unblock</string>
     <string name="blocked_toast">Number blocked</string>

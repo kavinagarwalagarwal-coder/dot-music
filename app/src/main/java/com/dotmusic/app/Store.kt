@@ -50,6 +50,17 @@ object Store {
         return on
     }
 
+    /** Whatever was written about a person, kept by [key] and only on this phone. */
+    fun note(c: Context, key: String): String =
+        if (key.isEmpty()) "" else prefs(c).getString("note_$key", "").orEmpty()
+
+    fun setNote(c: Context, key: String, note: String) {
+        if (key.isEmpty()) return
+        val edit = prefs(c).edit()
+        if (note.isBlank()) edit.remove("note_$key") else edit.putString("note_$key", note.trimEnd())
+        edit.apply()
+    }
+
     fun missedNotifications(c: Context) = prefs(c).getBoolean("missed", true)
     fun setMissedNotifications(c: Context, on: Boolean) = prefs(c).edit().putBoolean("missed", on).apply()
     fun badgeEnabled(c: Context) = prefs(c).getBoolean("badge", true)
