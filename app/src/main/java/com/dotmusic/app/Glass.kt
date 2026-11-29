@@ -244,10 +244,9 @@ object Glass {
  * top edge, a quiet shade at the foot and a rim that fades from bright to soft — the small set of
  * cues that make a translucent shape read as glass instead of a grey pill.
  */
-private class LiquidGlass(context: Context, radiusDp: Float, strong: Boolean) : Drawable() {
+private class LiquidGlass(context: Context, radiusDp: Float, private val strong: Boolean) : Drawable() {
     private val density = context.resources.displayMetrics.density
     private val radius = radiusDp * density
-    private val milky = strong
     private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(if (strong) 46 else 26, 255, 255, 255)
     }
