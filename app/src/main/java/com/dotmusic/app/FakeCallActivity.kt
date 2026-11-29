@@ -12,12 +12,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
 /**
  * A call that never happened: the ring, the dot record, the beat, the answer button and a timer, all
@@ -32,7 +35,10 @@ class FakeCallActivity : Activity() {
     private lateinit var activeRow: LinearLayout
     private lateinit var declinePill: TextView
     private lateinit var answerPill: TextView
+    private lateinit var reminderNote: TextView
 
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var beat: RingBeat? = null
@@ -66,6 +72,9 @@ class FakeCallActivity : Activity() {
     private val caller: String get() = intent?.getStringExtra(EXTRA_NAME).orEmpty()
         .ifBlank { getString(R.string.fake_default_caller) }
 
+    /** What to read back, over and over, once the call is answered. */
+    private val reminder: String get() = intent?.getStringExtra(EXTRA_REMINDER).orEmpty().trim()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.TRANSPARENT
@@ -83,6 +92,7 @@ class FakeCallActivity : Activity() {
             setTurnScreenOn(true)
         }
         setContentView(buildUi())
+        FakeAlarm.dismiss(this)
         waitLeft = ((intent?.getLongExtra(EXTRA_DELAY, 0L) ?: 0L) / 1000L).toInt().coerceAtLeast(0)
         if (waitLeft > 0) startWaiting() else startRinging()
     }
@@ -144,6 +154,13 @@ class FakeCallActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
+        reminderNote = Glass.text(this, reminder, 14f, Glass.INK).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16f), 0, dp(16f), dp(16f))
+            setLineSpacing(dp(3f).toFloat(), 1f)
+            visibility = if (reminder.isEmpty()) View.GONE else View.VISIBLE
+        }
+        activeRow.addView(reminderNote, LinearLayout.LayoutParams(-1, -2))
         val end = TextView(this).apply {
             text = getString(R.string.end_call).uppercase()
             typeface = Glass.doto(this@FakeCallActivity)
@@ -286,6 +303,59 @@ class FakeCallActivity : Activity() {
         record.progress = 0f
         Motion.rise(activeRow, dp(16f).toFloat(), 260)
         handler.post(tick)
+        beginSpeaking()
+    }
+
+    /** The reminder is spoken as soon as the call is answered, then again after each reading. */
+    private fun beginSpeaking() {
+        if (reminder.isEmpty()) return
+        if (tts == null) {
+            tts = TextToSpeech(this) { status ->
+                val engine = tts ?: return@TextToSpeech
+                if (status != TextToSpeech.SUCCESS) return@TextToSpeech
+                ttsReady = true
+                runCatching { engine.language = Locale.getDefault() }
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+
+                    override fun onDone(utteranceId: String?) {
+                        if (answered) handler.postDelayed(again, 2_200L)
+                    }
+
+                    @Deprecated("Required by the platform interface.")
+                    override fun onError(utteranceId: String?) {
+                        if (answered) handler.postDelayed(again, 4_000L)
+                    }
+                })
+                if (answered && !isFinishing) speakOnce()
+            }
+        } else if (ttsReady) {
+            speakOnce()
+        }
+    }
+
+    private fun speakOnce() {
+        if (!answered || isFinishing) return
+        val words = reminder
+        if (words.isEmpty()) return
+        handler.removeCallbacks(again)
+        runCatching { tts?.speak(words, TextToSpeech.QUEUE_FLUSH, null, "dot-reminder") }
+    }
+
+    private val again = object : Runnable {
+        override fun run() {
+            if (answered) speakOnce()
+        }
+    }
+
+    private fun stopSpeaking() {
+        handler.removeCallbacks(again)
+        tts?.let { engine ->
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+        }
+        tts = null
+        ttsReady = false
     }
 
     private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)
@@ -325,6 +395,7 @@ class FakeCallActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         stopRinging()
+        stopSpeaking()
         super.onDestroy()
     }
 
@@ -336,12 +407,17 @@ class FakeCallActivity : Activity() {
     companion object {
         private const val EXTRA_NAME = "com.dotmusic.app.FAKE_NAME"
         private const val EXTRA_DELAY = "com.dotmusic.app.FAKE_DELAY"
+        private const val EXTRA_REMINDER = "com.dotmusic.app.FAKE_REMINDER"
 
-        /** [delayMs] keeps the caller on screen with a countdown before the ring starts. */
-        fun intent(context: Context, name: String, delayMs: Long = 0L) =
+        /**
+         * [delayMs] keeps the caller on screen with a countdown before the ring starts, and
+         * [reminder] is the line read back on repeat once the call is answered.
+         */
+        fun intent(context: Context, name: String, delayMs: Long = 0L, reminder: String = "") =
             Intent(context, FakeCallActivity::class.java).apply {
                 putExtra(EXTRA_NAME, name)
                 putExtra(EXTRA_DELAY, delayMs)
+                putExtra(EXTRA_REMINDER, reminder)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
     }

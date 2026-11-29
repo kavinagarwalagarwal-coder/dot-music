@@ -229,6 +229,9 @@ class DialerActivity : Activity() {
         dock.addView(dockItem(PAGE_RECENTS, R.drawable.ic_call_line, getString(R.string.tab_recents)), dockSlot())
         dock.addView(dockItem(PAGE_CONTACTS, R.drawable.ic_people, getString(R.string.tab_people)), dockSlot())
         dock.addView(dockItem(PAGE_STARS, R.drawable.ic_star_outline, getString(R.string.tab_stars)), dockSlot())
+        dock.addView(dockLink(R.drawable.ic_settings, getString(R.string.settings_title)) {
+            startActivity(Intent(this@DialerActivity, SettingsActivity::class.java))
+        }, dockSlot())
         dockHolder = FrameLayout(this).apply {
             setPadding(0, 0, 0, bottomInset + dp(12f))
             addView(dock, FrameLayout.LayoutParams(-2, dp(52f), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
@@ -240,6 +243,28 @@ class DialerActivity : Activity() {
 
     private fun dockSlot() = LinearLayout.LayoutParams(-2, dp(46f)).apply {
         setMargins(dp(2f), 0, dp(2f), 0)
+    }
+
+    /** A dock item that leaves for another screen instead of switching page, so the page indexes
+     * stay as they are and nothing else has to change. */
+    private fun dockLink(icon: Int, name: String, onClick: () -> Unit): LinearLayout {
+        val item = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            contentDescription = name
+            background = Glass.row(this@DialerActivity)
+            setPadding(dp(13f), 0, dp(13f), 0)
+            Motion.press(this, 0.94f)
+            setOnClickListener { Glass.tap(this); onClick() }
+        }
+        item.addView(ImageView(this).apply {
+            setImageResource(icon)
+            setColorFilter(Glass.MUTED)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(21f), dp(21f)))
+        return item
     }
 
     private fun dockItem(index: Int, icon: Int, name: String): LinearLayout {
@@ -324,22 +349,6 @@ class DialerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
         }
-        val settings = TextView(this).apply {
-            text = "⋯"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Glass.INK)
-            background = Glass.panel(this@DialerActivity, 999f)
-            isClickable = true
-            isFocusable = true
-            contentDescription = getString(R.string.settings_title)
-            Motion.press(this, 0.93f)
-            setOnClickListener {
-                Glass.tap(this)
-                startActivity(Intent(this@DialerActivity, SettingsActivity::class.java))
-            }
-        }
-        right.addView(settings, LinearLayout.LayoutParams(dp(44f), dp(44f)))
         badge = TextView(this).apply {
             text = ""
             textSize = 11f
@@ -1129,7 +1138,7 @@ class DialerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = Glass.card(this@DialerActivity, 28f)
             clipToOutline = true
-            setPadding(dp(14f), dp(14f), dp(14f), dp(16f))
+            setPadding(dp(14f), dp(14f), dp(14f), dp(20f))
             isClickable = true
             setOnClickListener { }
         }
@@ -1189,7 +1198,7 @@ class DialerActivity : Activity() {
         tools.addView(tool(if (starred) getString(R.string.unstar) else getString(R.string.star)) {
             Store.toggleStar(this@DialerActivity, group.key)
             openGroup(group)
-        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(10f), dp(4f), 0) })
+        }, LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(9f), dp(4f), 0) })
         tools.addView(tool(getString(R.string.choose_photo)) {
             pickingFor = group
             val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -1197,12 +1206,12 @@ class DialerActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE)
             }
             runCatching { startActivityForResult(Intent.createChooser(pick, getString(R.string.choose_photo)), REQ_PHOTO) }
-        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(10f), dp(4f), 0) })
+        }, LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(9f), dp(4f), 0) })
         tools.addView(tool(getString(R.string.copy)) {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText(getString(R.string.phone_number), group.mainNumber))
             Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(10f), dp(4f), 0) })
+        }, LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(9f), dp(4f), 0) })
         card.addView(tools, LinearLayout.LayoutParams(-1, -2))
 
         // Two to a line, so a long label on a narrow phone is never cut to "Remove ph…".
@@ -1237,12 +1246,12 @@ class DialerActivity : Activity() {
             pair.forEach { act ->
                 line.addView(
                     tool(act.first, act.second, act.third),
-                    LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) }
+                    LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), dp(2f)) }
                 )
             }
             if (pair.size == 1) {
-                line.addView(View(this), LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
-                    setMargins(dp(4f), dp(8f), dp(4f), 0)
+                line.addView(View(this), LinearLayout.LayoutParams(0, dp(46f), 1f).apply {
+                    setMargins(dp(4f), dp(8f), dp(4f), dp(2f))
                 })
             }
             extras.addView(line, LinearLayout.LayoutParams(-1, -2))
@@ -1316,6 +1325,8 @@ class DialerActivity : Activity() {
             typeface = Glass.medium(this@DialerActivity)
             textSize = 15f
             gravity = Gravity.CENTER
+            includeFontPadding = false
+            maxLines = 1
             setTextColor(ink)
             background = if (filled) Glass.fill(this@DialerActivity, fill, 26f)
             else Glass.panel(this@DialerActivity, 26f)
@@ -1329,6 +1340,7 @@ class DialerActivity : Activity() {
             text = label
             typeface = Glass.medium(this@DialerActivity)
             textSize = 12.5f
+            includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(6f), 0, dp(6f), 0)
@@ -1430,6 +1442,15 @@ class DialerActivity : Activity() {
             Toast.makeText(this, R.string.need_number, Toast.LENGTH_SHORT).show()
             return
         }
+        // *#number#* is the practice-call code: it opens the planner instead of placing a call.
+        val plan = PLAN_CODE.find(t)
+        if (plan != null && activeMatch == null) {
+            closeSheet()
+            number.setLength(0)
+            refreshNumber()
+            startActivity(FakeCallPlanActivity.intent(this, plan.groupValues[1]))
+            return
+        }
         if (!enabled(Manifest.permission.CALL_PHONE)) {
             pendingCall = t
             requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_CALL)
@@ -1478,5 +1499,8 @@ class DialerActivity : Activity() {
         const val REQ_CONTACTS = 33
         const val REQ_RECENTS = 34
         const val REQ_PHOTO = 35
+
+        /** The practice-call code: *# followed by the number, then #*. */
+        val PLAN_CODE = Regex("^\\*#(\\d{3,})#\\*$")
     }
 }

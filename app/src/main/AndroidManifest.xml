@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Enough visibility to hand a video call to WhatsApp, and to fall back to its chat. -->
     <queries>
@@ -68,6 +69,12 @@
             android:turnScreenOn="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- The *#number#* planner: when the practice call rings, and what it reads back. -->
+        <activity
+            android:name=".FakeCallPlanActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <activity
             android:name=".DotCallActivity"
             android:exported="false"
@@ -106,6 +113,11 @@
 
         <receiver
             android:name=".MissedCallReceiver"
+            android:exported="false" />
+
+        <!-- Fires the scheduled practice call. -->
+        <receiver
+            android:name=".FakeCallAlarmReceiver"
             android:exported="false" />
     </application>
 </manifest>
