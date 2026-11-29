@@ -30,11 +30,15 @@ class FakeCallActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var ringingRow: LinearLayout
     private lateinit var activeRow: LinearLayout
+    private lateinit var declinePill: TextView
+    private lateinit var answerPill: TextView
 
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var beat: RingBeat? = null
     private var ringing = false
+    private var waiting = false
+    private var waitLeft = 0
     private var answered = false
     private var startedAt = 0L
     private var bottomInset = 0
@@ -46,6 +50,14 @@ class FakeCallActivity : Activity() {
             val seconds = (System.currentTimeMillis() - startedAt) / 1000L
             status.text = clock(seconds)
             handler.postDelayed(this, 1000L)
+        }
+    }
+
+    /** The chosen delay runs on this screen, so the wait is visible and cancellable from anywhere. */
+    private val wait = object : Runnable {
+        override fun run() {
+            waitLeft--
+            if (waitLeft <= 0) beginRinging() else showWait()
         }
     }
 
@@ -71,7 +83,8 @@ class FakeCallActivity : Activity() {
             setTurnScreenOn(true)
         }
         setContentView(buildUi())
-        startRinging()
+        waitLeft = ((intent?.getLongExtra(EXTRA_DELAY, 0L) ?: 0L) / 1000L).toInt().coerceAtLeast(0)
+        if (waitLeft > 0) startWaiting() else startRinging()
     }
 
     // ---------------------------------------------------------------- layout
@@ -119,9 +132,11 @@ class FakeCallActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        ringingRow.addView(pill(getString(R.string.decline), Glass.RED, Glass.ON_RED) { finish() },
+        declinePill = pill(getString(R.string.decline), Glass.RED, Glass.ON_RED) { finish() }
+        ringingRow.addView(declinePill,
             LinearLayout.LayoutParams(0, dp(54f), 1f).apply { setMargins(dp(5f), 0, dp(5f), 0) })
-        ringingRow.addView(pill(getString(R.string.answer), Color.WHITE, Glass.BG, filled = true) { answer() },
+        answerPill = pill(getString(R.string.answer), Color.WHITE, Glass.BG, filled = true) { answer() }
+        ringingRow.addView(answerPill,
             LinearLayout.LayoutParams(0, dp(54f), 1f).apply { setMargins(dp(5f), 0, dp(5f), 0) })
         panel.addView(ringingRow, LinearLayout.LayoutParams(-1, -2))
 
@@ -195,6 +210,35 @@ class FakeCallActivity : Activity() {
 
     // ---------------------------------------------------------------- the pretend call
 
+    /** Waiting out the chosen delay: the caller is on screen, the ring has not started yet. */
+    private fun startWaiting() {
+        if (waiting || ringing || answered) return
+        waiting = true
+        declinePill.text = getString(R.string.fake_cancel).uppercase()
+        declinePill.contentDescription = getString(R.string.fake_cancel)
+        answerPill.visibility = View.GONE
+        record.subtitle = getString(R.string.fake_waiting).uppercase()
+        showWait()
+    }
+
+    private fun showWait() {
+        status.text = getString(R.string.fake_counting_short, waitLeft).uppercase()
+        handler.removeCallbacks(wait)
+        handler.postDelayed(wait, 1000L)
+    }
+
+    private fun beginRinging() {
+        handler.removeCallbacks(wait)
+        waiting = false
+        if (answered) return
+        declinePill.text = getString(R.string.decline).uppercase()
+        declinePill.contentDescription = getString(R.string.decline)
+        answerPill.visibility = View.VISIBLE
+        record.subtitle = getString(R.string.incoming).uppercase()
+        status.text = getString(R.string.incoming).uppercase()
+        startRinging()
+    }
+
     private fun startRinging() {
         if (ringing || answered) return
         ringing = true
@@ -254,11 +298,16 @@ class FakeCallActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        if (answered) handler.post(tick) else startRinging()
+        when {
+            answered -> handler.post(tick)
+            waiting -> showWait()
+            else -> startRinging()
+        }
     }
 
-    /** Leaving the app silences the ring and the vibration; coming back resumes them. */
+    /** Leaving the app pauses the countdown and silences the ring; coming back resumes them. */
     override fun onStop() {
+        handler.removeCallbacks(wait)
         stopRinging()
         super.onStop()
     }
@@ -286,10 +335,13 @@ class FakeCallActivity : Activity() {
 
     companion object {
         private const val EXTRA_NAME = "com.dotmusic.app.FAKE_NAME"
+        private const val EXTRA_DELAY = "com.dotmusic.app.FAKE_DELAY"
 
-        fun intent(context: Context, name: String) =
+        /** [delayMs] keeps the caller on screen with a countdown before the ring starts. */
+        fun intent(context: Context, name: String, delayMs: Long = 0L) =
             Intent(context, FakeCallActivity::class.java).apply {
                 putExtra(EXTRA_NAME, name)
+                putExtra(EXTRA_DELAY, delayMs)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
     }

@@ -114,12 +114,15 @@
     <string name="simulated_call">Practice call</string>
     <string name="fake_call">Practice call</string>
     <string name="fake_call_note">Ring yourself as anyone, now or in a moment</string>
-    <string name="fake_call_body">Dot will ring with the name you choose, using your own ringtone and the dot record. Nobody is on the other end. The countdown only runs while this screen stays open.</string>
+    <string name="fake_call_body">Dot will ring with the name you choose, using your own ringtone and the dot record. Nobody is on the other end. With In 15 s, the practice screen opens first and counts down, so you can still cancel.</string>
     <string name="fake_call_who">Who is calling?</string>
     <string name="fake_default_caller">Someone</string>
     <string name="fake_now">Ring now</string>
-    <string name="fake_in_15">Count down 15s</string>
+    <string name="fake_in_15">In 15 s</string>
     <string name="fake_counting">Ringing in %1$d s — tap to cancel</string>
+    <string name="fake_counting_short">Ringing in %1$d s</string>
+    <string name="fake_waiting">Waiting</string>
+    <string name="fake_cancel">Cancel</string>
     <string name="fake_cancelled">Practice call cancelled</string>
     <string name="fake_scheduled">Practice call in %1$d seconds</string>
     <string name="fake_note">There is nobody on this call.</string>

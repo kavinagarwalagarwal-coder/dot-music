@@ -10,8 +10,6 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -36,11 +34,7 @@ class SettingsActivity : Activity() {
     private lateinit var fontRow: LinearLayout
     private lateinit var faceRow: LinearLayout
     private lateinit var announceRow: LinearLayout
-    private lateinit var countdownBar: TextView
-    private var countdownWho = ""
-    private var countdownLeft = 0
     private var player: MediaPlayer? = null
-    private val handler = Handler(Looper.getMainLooper())
     private lateinit var phoneRow: LinearLayout
     private lateinit var dotsRow: LinearLayout
     private lateinit var speedDialRow: LinearLayout
@@ -74,12 +68,6 @@ class SettingsActivity : Activity() {
         Glass.tapListener = null
     }
 
-    /** The countdown only lives in this screen, so leaving the screen ends it rather than lying. */
-    override fun onStop() {
-        cancelCountdown()
-        super.onStop()
-    }
-
     /** The dot grid answers a finger here too, not only on the dialer. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (::aura.isInitialized) aura.matrix.track(ev)
@@ -88,7 +76,6 @@ class SettingsActivity : Activity() {
 
     override fun onDestroy() {
         stopPlayer()
-        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -153,23 +140,6 @@ class SettingsActivity : Activity() {
         rows += recordingsRow
         rows += fakeRow
         rows += blockedRow
-
-        countdownBar = Glass.text(this, "", 12.5f, Glass.INK).apply {
-            gravity = Gravity.CENTER
-            background = Glass.panel(this@SettingsActivity, 16f)
-            setPadding(dp(12f), 0, dp(12f), 0)
-            isClickable = true
-            isFocusable = true
-            visibility = View.GONE
-            setOnClickListener {
-                Glass.tap(this)
-                cancelCountdown()
-                Toast.makeText(this@SettingsActivity, R.string.fake_cancelled, Toast.LENGTH_SHORT).show()
-            }
-        }
-        list.addView(countdownBar, LinearLayout.LayoutParams(-1, dp(44f)).apply {
-            setMargins(dp(2f), dp(8f), dp(2f), 0)
-        })
 
         list.addView(section(getString(R.string.section_look)))
         dotsRow = setting(getString(R.string.white_dots), "", "DO") {
@@ -322,40 +292,11 @@ class SettingsActivity : Activity() {
             .show()
     }
 
+    /** The wait itself happens on the practice-call screen, so the timer is always in sight. */
     private fun ringFake(name: String, delay: Long) {
         val who = name.trim().ifEmpty { getString(R.string.fake_default_caller) }
         Store.setFakeName(this, who)
-        if (delay <= 0L) {
-            startActivity(FakeCallActivity.intent(this, who))
-            return
-        }
-        // A countdown on this screen, not a background alarm: it is honest about needing the app open.
-        cancelCountdown()
-        countdownWho = who
-        countdownLeft = (delay / 1000L).toInt().coerceAtLeast(1)
-        countdownBar.visibility = View.VISIBLE
-        countdownBar.text = getString(R.string.fake_counting, countdownLeft)
-        handler.post(countdown)
-    }
-
-    private val countdown = object : Runnable {
-        override fun run() {
-            if (countdownLeft <= 0) {
-                val who = countdownWho
-                cancelCountdown()
-                if (!isFinishing && !isDestroyed) startActivity(FakeCallActivity.intent(this@SettingsActivity, who))
-                return
-            }
-            countdownBar.text = getString(R.string.fake_counting, countdownLeft)
-            countdownLeft--
-            handler.postDelayed(this, 1000L)
-        }
-    }
-
-    private fun cancelCountdown() {
-        handler.removeCallbacks(countdown)
-        countdownLeft = 0
-        if (::countdownBar.isInitialized) countdownBar.visibility = View.GONE
+        startActivity(FakeCallActivity.intent(this, who, delay))
     }
 
     private fun faceNote(): String =
