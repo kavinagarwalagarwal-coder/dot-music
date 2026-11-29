@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
 import android.graphics.Color
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -20,11 +21,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 
 /** The few things worth choosing in a phone app: what makes the calls, how the dots look, updates. */
 class SettingsActivity : Activity() {
     private lateinit var root: FrameLayout
+    private lateinit var aura: AuraBackdrop
     private lateinit var column: LinearLayout
+    private lateinit var recordingsRow: LinearLayout
+    private var player: MediaPlayer? = null
     private lateinit var phoneRow: LinearLayout
     private lateinit var dotsRow: LinearLayout
     private lateinit var speedDialRow: LinearLayout
@@ -49,12 +54,30 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Glass.tapListener = { view -> if (::aura.isInitialized) aura.matrix.rippleFrom(view) }
         if (::phoneRow.isInitialized) refreshRows()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Glass.tapListener = null
+    }
+
+    /** The dot grid answers a finger here too, not only on the dialer. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (::aura.isInitialized) aura.matrix.track(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onDestroy() {
+        stopPlayer()
+        super.onDestroy()
     }
 
     private fun buildUi(): View {
         root = FrameLayout(this)
-        root.addView(AuraBackdrop(this), FrameLayout.LayoutParams(-1, -1))
+        aura = AuraBackdrop(this)
+        root.addView(aura, FrameLayout.LayoutParams(-1, -1))
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -84,7 +107,7 @@ class SettingsActivity : Activity() {
             isFocusable = true
             contentDescription = getString(R.string.close)
             Motion.press(this, 0.94f)
-            setOnClickListener { finish() }
+            setOnClickListener { Glass.tap(this); finish() }
         }, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { bottomMargin = dp(4f) })
         column.addView(header, LinearLayout.LayoutParams(-1, -2))
 
@@ -101,9 +124,11 @@ class SettingsActivity : Activity() {
         list.addView(section(getString(R.string.section_phone)))
         phoneRow = setting(getString(R.string.default_phone), "", "PH") { requestDialerRole() }
         speedDialRow = setting(getString(R.string.speed_dial_desc), speedDialNote(), "1") { pickSpeedDial() }
-        list.addView(group(phoneRow, speedDialRow, infoLine(getString(R.string.voicemail_longpress))))
+        recordingsRow = setting(getString(R.string.call_recordings), recordingsNote(), "RC") { showRecordings() }
+        list.addView(group(phoneRow, speedDialRow, recordingsRow, infoLine(getString(R.string.voicemail_longpress))))
         rows += phoneRow
         rows += speedDialRow
+        rows += recordingsRow
 
         list.addView(section(getString(R.string.section_look)))
         dotsRow = setting(getString(R.string.white_dots), "", "DO") {
@@ -218,6 +243,91 @@ class SettingsActivity : Activity() {
         notes[missedNotificationsRow]?.text = missedNotificationsNote()
         notes[badgeRow]?.text = badgeNote()
         notes[missedSoundRow]?.text = missedSoundNote()
+        notes[recordingsRow]?.text = recordingsNote()
+    }
+
+    private fun recordingsNote(): String {
+        val count = CallRecorder.list(this).size
+        return if (count == 0) getString(R.string.speed_dial_none)
+        else getString(R.string.recordings_count, count)
+    }
+
+    // ---------------------------------------------------------------- recordings
+
+    private fun showRecordings() {
+        val files = CallRecorder.list(this)
+        if (files.isEmpty()) {
+            Toast.makeText(this, R.string.no_recordings, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.call_recordings)
+            .setView(scroll)
+            .setNegativeButton(R.string.close, null)
+            .create()
+        files.forEach { file ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8f), dp(8f), dp(4f), dp(8f))
+            }
+            row.addView(Glass.text(this, CallRecorder.title(file), 14f, Glass.INK),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(recordingAction(getString(R.string.play)) { play(file) })
+            row.addView(recordingAction(getString(R.string.delete), Glass.RED) {
+                stopPlayer()
+                CallRecorder.delete(this, file)
+                dialog.dismiss()
+                refreshRows()
+                showRecordings()
+            })
+            list.addView(row)
+            list.addView(Glass.divider(this))
+        }
+        dialog.setOnDismissListener { stopPlayer() }
+        dialog.show()
+    }
+
+    private fun recordingAction(label: String, tint: Int = Glass.INK, action: () -> Unit) =
+        TextView(this).apply {
+            text = label
+            typeface = Glass.medium(this@SettingsActivity)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(tint)
+            background = Glass.panel(this@SettingsActivity, 14f)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Glass.tap(this)
+                action()
+            }
+        }
+
+    private fun play(file: File) {
+        stopPlayer()
+        player = runCatching {
+            MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                setOnCompletionListener { stopPlayer() }
+                prepare()
+                start()
+            }
+        }.getOrNull()
+        if (player == null) Toast.makeText(this, R.string.recording_failed, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopPlayer() {
+        val p = player ?: return
+        player = null
+        runCatching { p.stop() }
+        runCatching { p.release() }
     }
 
     private fun infoLine(text: String): View = Glass.text(this, text, 12.5f, Glass.MUTED).apply {

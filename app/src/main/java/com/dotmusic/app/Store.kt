@@ -39,6 +39,17 @@ object Store {
         }
     }
 
+    /** Numbers declined before they ring, kept by [key] so a contact's numbers move together. */
+    fun blocked(c: Context): Set<String> = prefs(c).getStringSet("blocked", emptySet()) ?: emptySet()
+
+    /** Returns whether the number is blocked now. */
+    fun toggleBlocked(c: Context, key: String): Boolean {
+        val next = blocked(c).toMutableSet()
+        val on = if (next.contains(key)) { next -= key; false } else { next += key; true }
+        prefs(c).edit().putStringSet("blocked", next).apply()
+        return on
+    }
+
     fun missedNotifications(c: Context) = prefs(c).getBoolean("missed", true)
     fun setMissedNotifications(c: Context, on: Boolean) = prefs(c).edit().putBoolean("missed", on).apply()
     fun badgeEnabled(c: Context) = prefs(c).getBoolean("badge", true)

@@ -20,6 +20,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * The call screen: the contact's photo spinning as a record of dots, their name in dot type, the
@@ -28,6 +29,7 @@ import android.widget.TextView
  */
 class DotCallActivity : Activity() {
     private lateinit var root: FrameLayout
+    private lateinit var aura: AuraBackdrop
     private lateinit var record: DotRecord
     private lateinit var topBar: LinearLayout
     private lateinit var status: TextView
@@ -40,7 +42,10 @@ class DotCallActivity : Activity() {
     private lateinit var hold: TextView
     private lateinit var end: TextView
     private lateinit var keypad: LinearLayout
+    private lateinit var recordButton: TextView
     private var padOpen = false
+    private var recordOn: Boolean? = null
+    private var beat: RingBeat? = null
 
     private var number = ""
     private var muteOn: Boolean? = null
@@ -68,11 +73,16 @@ class DotCallActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.BLACK
+        window.navigationBarColor = Color.TRANSPARENT
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The call takes the whole screen: no status bar, no navigation bar, nothing in the way.
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -85,7 +95,8 @@ class DotCallActivity : Activity() {
 
     private fun buildUi(): View {
         root = FrameLayout(this)
-        root.addView(AuraBackdrop(this), FrameLayout.LayoutParams(-1, -1))
+        aura = AuraBackdrop(this)
+        root.addView(aura, FrameLayout.LayoutParams(-1, -1))
 
         record = DotRecord(this).apply {
             topReserve = dp(84f).toFloat()
@@ -131,10 +142,12 @@ class DotCallActivity : Activity() {
             val call = DotInCallService.currentCall ?: return@circle
             if (call.state == Call.STATE_HOLDING) call.unhold() else call.hold()
         }
+        recordButton = circle(getString(R.string.record)) { toggleRecording() }
         activeRow.addView(mute, LinearLayout.LayoutParams(0, dp(60f), 1f))
         activeRow.addView(dialpad, LinearLayout.LayoutParams(0, dp(60f), 1f))
         activeRow.addView(speaker, LinearLayout.LayoutParams(0, dp(60f), 1f))
         activeRow.addView(hold, LinearLayout.LayoutParams(0, dp(60f), 1f))
+        activeRow.addView(recordButton, LinearLayout.LayoutParams(0, dp(60f), 1f))
         panel.addView(activeRow, LinearLayout.LayoutParams(-1, -2))
 
         end = TextView(this).apply {
@@ -221,9 +234,11 @@ class DotCallActivity : Activity() {
     private fun circle(label: String, action: () -> Unit): TextView = TextView(this).apply {
         text = label.uppercase()
         typeface = Glass.doto(this@DotCallActivity)
-        textSize = 9f
-        letterSpacing = 0.06f
+        textSize = 8.5f
+        letterSpacing = 0.04f
         gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
         setTextColor(Glass.INK)
         background = Glass.panel(this@DotCallActivity, 999f)
         isClickable = true
@@ -280,6 +295,33 @@ class DotCallActivity : Activity() {
             card.addView(row, LinearLayout.LayoutParams(-1, -2))
         }
         return card
+    }
+
+    /** Starts or stops the recording, asking for the one permission it needs the first time. */
+    private fun toggleRecording() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_RECORD)
+            return
+        }
+        if (CallRecorder.active) {
+            val saved = CallRecorder.stop(this)
+            Toast.makeText(
+                this,
+                if (saved != null) R.string.recording_saved else R.string.recording_failed,
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            val started = CallRecorder.start(this)
+            Toast.makeText(
+                this,
+                if (started) R.string.recording_started else R.string.recording_failed,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        recordOn = null
+        updateCall()
     }
 
     private fun tone(key: View, digit: Char) {
@@ -389,6 +431,28 @@ class DotCallActivity : Activity() {
         ringingRow.visibility = if (incoming) View.VISIBLE else View.GONE
         activeRow.visibility = if (incoming) View.GONE else View.VISIBLE
         end.visibility = if (incoming) View.GONE else View.VISIBLE
+
+        // The dot grid rides the ringtone while the phone rings, then settles.
+        if (incoming) {
+            if (beat == null) beat = RingBeat(aura.matrix).also { it.start(this) }
+        } else if (beat != null) {
+            beat?.stop()
+            beat = null
+        }
+
+        // A recording belongs to the call: when the call ends, so does the file.
+        val rec = CallRecorder.active && (active || held || callState == Call.STATE_DIALING)
+        if (CallRecorder.active && !rec) CallRecorder.stop(this)
+        if (rec != recordOn) {
+            recordOn = rec
+            paintRecord(rec)
+        }
+    }
+
+    private fun paintRecord(on: Boolean) {
+        recordButton.text = (if (on) getString(R.string.stop_recording) else getString(R.string.record)).uppercase()
+        recordButton.background = if (on) Glass.fill(this, Glass.RED, 999f) else Glass.panel(this, 999f)
+        recordButton.setTextColor(if (on) Glass.ON_RED else Glass.INK)
     }
 
     /** A round button that reads as switched on when its state is on. */
@@ -428,6 +492,32 @@ class DotCallActivity : Activity() {
 
     // ---------------------------------------------------------------- lifecycle
 
+    /** Touches anywhere on the call screen move the grid, the same as the dialer. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (::aura.isInitialized) aura.matrix.track(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    @Deprecated("Platform permission result callback is sufficient here.")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD && grantResults.firstOrNull() ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            toggleRecording()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Glass.tapListener = { view -> if (::aura.isInitialized) aura.matrix.rippleFrom(view) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Glass.tapListener = null
+    }
+
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter(DotInCallService.ACTION_CALL_CHANGED)
@@ -443,10 +533,21 @@ class DotCallActivity : Activity() {
     override fun onStop() {
         handler.removeCallbacks(tick)
         runCatching { unregisterReceiver(changes) }
+        beat?.stop()
+        beat = null
         super.onStop()
     }
 
+    override fun onDestroy() {
+        beat?.stop()
+        beat = null
+        if (CallRecorder.active) CallRecorder.stop(this)
+        super.onDestroy()
+    }
+
     companion object {
+        private const val REQ_RECORD = 61
+
         fun intent(context: Context) = Intent(context, DotCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }

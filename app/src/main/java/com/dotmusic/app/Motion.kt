@@ -13,10 +13,10 @@ import android.view.animation.OvershootInterpolator
  */
 object Motion {
     /** The default ease-out: quick to start, calm to finish. */
-    val out: Interpolator = DecelerateInterpolator(1.9f)
+    val out: Interpolator = DecelerateInterpolator(1.7f)
 
     /** A gentle overshoot, for things that should feel physical. */
-    val spring: Interpolator = OvershootInterpolator(1.15f)
+    val spring: Interpolator = OvershootInterpolator(0.9f)
 
     fun dp(view: View, value: Float): Float = value * view.resources.displayMetrics.density
 
@@ -30,7 +30,7 @@ object Motion {
                 MotionEvent.ACTION_DOWN ->
                     v.animate().scaleX(scale).scaleY(scale).setDuration(90).setInterpolator(out).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(230).setInterpolator(spring).start()
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(spring).start()
             }
             false
         }
@@ -42,13 +42,13 @@ object Motion {
         view.translationY = dp(view, rise)
         view.animate().alpha(1f).translationY(0f)
             .setStartDelay(delay)
-            .setDuration(280)
+            .setDuration(300)
             .setInterpolator(out)
             .start()
     }
 
     /** Stagger a list into place: each item starts just after the one before it. */
-    fun enterAll(views: List<View>, step: Long = 26, rise: Float = 14f) {
+    fun enterAll(views: List<View>, step: Long = 22, rise: Float = 14f) {
         views.forEachIndexed { i, view -> enter(view, i * step, rise) }
     }
 

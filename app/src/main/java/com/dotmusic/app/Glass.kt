@@ -1,15 +1,21 @@
 package com.dotmusic.app
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.view.animation.LinearInterpolator
 import android.view.Choreographer
 import android.view.View
 import android.widget.FrameLayout
@@ -106,6 +112,13 @@ object Glass {
         rounded(c, blend(CARD, Color.WHITE, 0.045f), radius),
         null
     )
+
+    /**
+     * The floating bar's surface: a translucent capsule with a sheen and a light edge, so whatever
+     * sits behind it reads through. Cheap — one fill, one gradient, one highlight, one hairline.
+     */
+    fun liquid(c: Context, radius: Float = 999f): Drawable =
+        RippleDrawable(ColorStateList.valueOf(Color.argb(34, 255, 255, 255)), LiquidGlass(c, radius), null)
 
     /** A solid pill, for the one filled button on a screen. Flat, no gloss. */
     fun fill(c: Context, color: Int, radius: Float = 26f): RippleDrawable = RippleDrawable(
@@ -221,6 +234,134 @@ object Glass {
         (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt()
     )
+}
+
+/**
+ * Liquid glass: a translucent capsule, a soft sheen down its face, a specular highlight that follows
+ * your finger, and a one-pixel edge to hold it together on a near-black screen. When it first
+ * appears the highlight sweeps across once, then settles — no permanent animation, no blur pass.
+ */
+private class LiquidGlass(context: Context, radiusDp: Float) : Drawable() {
+    private val density = context.resources.displayMetrics.density
+    private val radius = radiusDp * density
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = density
+        color = Color.argb(40, 255, 255, 255)
+    }
+    private var gloss: LinearGradient? = null
+    private var spec: RadialGradient? = null
+    private var specRadius = 1f
+    private var sweep = -1f
+    private var hotX = 0f
+    private var hotY = 0f
+    private var hot = false
+
+    private val sweepAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 1100L
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            sweep = it.animatedValue as Float
+            invalidateSelf()
+        }
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        val h = bounds.height().toFloat().coerceAtLeast(1f)
+        gloss = LinearGradient(
+            0f, bounds.top.toFloat(), 0f, bounds.bottom.toFloat(),
+            intArrayOf(
+                Color.argb(52, 255, 255, 255),
+                Color.argb(12, 255, 255, 255),
+                Color.argb(4, 255, 255, 255)
+            ),
+            floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
+        )
+        specRadius = max(bounds.width(), bounds.height()) * 0.62f
+        spec = RadialGradient(
+            0f, 0f, specRadius,
+            intArrayOf(Color.argb(88, 255, 255, 255), Color.argb(20, 255, 255, 255), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        if (h > 0f) invalidateSelf()
+    }
+
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+        if (visible && restart) {
+            sweepAnim.cancel()
+            sweepAnim.start()
+        }
+        return super.setVisible(visible, restart)
+    }
+
+    override fun setHotspot(x: Float, y: Float) {
+        hot = true
+        hotX = x
+        hotY = y
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        val l = b.left.toFloat()
+        val t = b.top.toFloat()
+        val r = b.right.toFloat()
+        val bo = b.bottom.toFloat()
+
+        body.color = Color.argb(126, 26, 26, 30)
+        canvas.drawRoundRect(l, t, r, bo, radius, radius, body)
+
+        gloss?.let {
+            shine.shader = it
+            shine.alpha = 255
+            canvas.drawRoundRect(l, t, r, bo, radius, radius, shine)
+        }
+
+        val cx = when {
+            sweep >= 0f -> l + (r - l) * sweep
+            hot -> hotX
+            else -> l + (r - l) * 0.3f
+        }
+        val cy = when {
+            sweep >= 0f -> t + (bo - t) * 0.28f
+            hot -> hotY
+            else -> t + (bo - t) * 0.34f
+        }
+        spec?.let {
+            shine.shader = it
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.drawCircle(0f, 0f, specRadius, shine)
+            canvas.restore()
+        }
+        shine.shader = null
+
+        canvas.drawRoundRect(l, t, r, bo, radius, radius, edge)
+
+        body.color = Color.argb(26, 255, 255, 255)
+        body.style = Paint.Style.STROKE
+        body.strokeWidth = density
+        canvas.drawRoundRect(l + density, bo - density * 3f, r - density, bo - density, radius, radius, body)
+        body.style = Paint.Style.FILL
+    }
+
+    override fun setAlpha(alpha: Int) {
+        body.alpha = alpha
+        shine.alpha = alpha
+        edge.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        body.colorFilter = colorFilter
+        shine.colorFilter = colorFilter
+        edge.colorFilter = colorFilter
+    }
+
+    @Deprecated("Drawables only ever draw translucent glass here.")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /**

@@ -87,8 +87,8 @@ class DialerActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(buildUi())
-        showPage(PAGE_KEYPAD)
         readIntent(intent)
+        showPage(if (number.isEmpty()) PAGE_RECENTS else PAGE_KEYPAD)
         if (!Store.onboarded(this)) {
             startActivity(Intent(this, OnboardingActivity::class.java))
         }
@@ -141,7 +141,7 @@ class DialerActivity : Activity() {
     override fun onBackPressed() {
         when {
             sheet != null -> closeSheet()
-            page != PAGE_KEYPAD -> showPage(PAGE_KEYPAD)
+            page != PAGE_RECENTS -> showPage(PAGE_RECENTS)
             else -> super.onBackPressed()
         }
     }
@@ -152,6 +152,8 @@ class DialerActivity : Activity() {
         number.setLength(0)
         number.append(raw)
         refreshNumber()
+        // A dial link opens straight on the number, whatever page the app was left on.
+        if (::pages.isInitialized && page != PAGE_KEYPAD) showPage(PAGE_KEYPAD)
     }
 
     // ---------------------------------------------------------------- scaffolding
@@ -169,8 +171,9 @@ class DialerActivity : Activity() {
             val top = maxOf(insets.systemWindowInsetTop, cutout)
             @Suppress("DEPRECATION")
             bottomInset = insets.systemWindowInsetBottom
-            content.setPadding(dp(18f), top + dp(8f), dp(18f), bottomInset + dp(68f))
-            if (::dockHolder.isInitialized) dockHolder.setPadding(0, 0, 0, bottomInset + dp(14f))
+            content.setPadding(dp(18f), top + dp(8f), dp(18f), bottomInset + dp(4f))
+            if (::dockHolder.isInitialized) dockHolder.setPadding(0, 0, 0, bottomInset + dp(12f))
+            clearDock()
             insets
         }
 
@@ -185,9 +188,24 @@ class DialerActivity : Activity() {
         pages.addView(recentsPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(contactsPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(starsPage, FrameLayout.LayoutParams(-1, -1))
-        content.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16f) })
+        content.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10f) })
         buildDock()
+        clearDock()
         return root
+    }
+
+    /**
+     * The dock floats over the page instead of eating into it, so nothing above it is shortened. The
+     * keypad keeps every pixel the page has minus the bar's own footprint — the flexible spacer that
+     * used to sit above the sheet is gone, which is where the keys' extra height comes from.
+     */
+    private fun clearDock() {
+        if (!::keypadPage.isInitialized) return
+        val gap = bottomInset + dp(66f)
+        keypadPage.setPadding(0, 0, 0, gap)
+        recentsPage.setPadding(0, 0, 0, gap)
+        contactsPage.setPadding(0, 0, 0, gap)
+        starsPage.setPadding(0, 0, 0, gap)
     }
 
     /**
@@ -199,22 +217,24 @@ class DialerActivity : Activity() {
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            background = Glass.liquid(this@DialerActivity)
+            setPadding(dp(6f), 0, dp(6f), 0)
         }
         dock.addView(dockItem(PAGE_KEYPAD, R.drawable.ic_dialpad, getString(R.string.tab_keypad)), dockSlot())
         dock.addView(dockItem(PAGE_RECENTS, R.drawable.ic_call_line, getString(R.string.tab_recents)), dockSlot())
         dock.addView(dockItem(PAGE_CONTACTS, R.drawable.ic_people, getString(R.string.tab_people)), dockSlot())
         dock.addView(dockItem(PAGE_STARS, R.drawable.ic_star_outline, getString(R.string.tab_stars)), dockSlot())
         dockHolder = FrameLayout(this).apply {
-            setPadding(0, 0, 0, bottomInset + dp(14f))
-            addView(dock, FrameLayout.LayoutParams(-1, dp(46f), Gravity.BOTTOM))
+            setPadding(0, 0, 0, bottomInset + dp(12f))
+            addView(dock, FrameLayout.LayoutParams(-2, dp(52f), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         root.addView(dockHolder, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        updateDock(PAGE_KEYPAD, false)
-        Motion.enter(dockHolder, 140, 18f)
+        updateDock(PAGE_RECENTS, false)
+        Motion.enter(dockHolder, 160, 20f)
     }
 
     private fun dockSlot() = LinearLayout.LayoutParams(-2, dp(46f)).apply {
-        setMargins(dp(5f), 0, dp(5f), 0)
+        setMargins(dp(2f), 0, dp(2f), 0)
     }
 
     private fun dockItem(index: Int, icon: Int, name: String): LinearLayout {
@@ -257,8 +277,8 @@ class DialerActivity : Activity() {
         if (!::dock.isInitialized) return
         dockItems.forEachIndexed { i, item ->
             val on = i == index
-            item.background = if (on) Glass.fill(this, Glass.blend(Glass.CARD, Color.WHITE, 0.16f), 999f)
-            else Glass.panel(this, 999f)
+            item.background = if (on) Glass.fill(this, Glass.blend(Glass.CARD, Color.WHITE, 0.22f), 999f)
+            else Glass.row(this)
             val side = dp(if (on) 18f else 13f)
             item.setPadding(side, 0, side, 0)
             dockIcons[i].setColorFilter(if (on) Glass.INK else Glass.MUTED)
@@ -291,7 +311,7 @@ class DialerActivity : Activity() {
         title.addView(Glass.text(this, "DOT", 9f, Glass.RED, dot = true, spacing = 0.22f).apply {
             setPadding(dp(2f), 0, 0, dp(4f))
         })
-        pageTitle = Glass.display(this, getString(R.string.tab_keypad), 32f)
+        pageTitle = Glass.display(this, getString(R.string.tab_recents), 32f)
         title.addView(pageTitle)
         row.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
 
@@ -432,8 +452,6 @@ class DialerActivity : Activity() {
         card.addView(erase, LinearLayout.LayoutParams(dp(48f), dp(48f)))
         page.addView(card, LinearLayout.LayoutParams(-1, dp(78f)))
 
-        page.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
-
         defaultBanner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -485,7 +503,7 @@ class DialerActivity : Activity() {
             setOnClickListener { Glass.tap(this); dial(number.toString()) }
         }
         sheet.addView(callButton, LinearLayout.LayoutParams(-1, dp(54f)).apply { topMargin = dp(8f) })
-        page.addView(sheet, LinearLayout.LayoutParams(-1, 0, 2.3f).apply { topMargin = dp(10f) })
+        page.addView(sheet, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10f) })
         return page
     }
 
@@ -1007,11 +1025,24 @@ class DialerActivity : Activity() {
         card.addView(Glass.display(this, group.name, 25f).apply {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4f) })
-        card.addView(Glass.text(this, group.numbers.distinct().joinToString(", ") { it }, 13f, Glass.MUTED).apply {
+        val numbers = group.numbers.distinct()
+        card.addView(Glass.text(this, numbers.joinToString(", "), 13f, Glass.MUTED).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4f) })
+
+        // Every number gets its own line, so a second or third number is one tap away.
+        if (numbers.size > 1) {
+            val options = Glass.group(this, 16f)
+            numbers.forEachIndexed { i, raw ->
+                if (i > 0) options.addView(Glass.divider(this, dp(14f)))
+                options.addView(numberRow(raw, raw == group.mainNumber), LinearLayout.LayoutParams(-1, -2))
+            }
+            card.addView(options, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(2f), dp(12f), dp(2f), 0)
+            })
+        }
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1049,12 +1080,28 @@ class DialerActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(10f), dp(4f), 0) })
         card.addView(tools, LinearLayout.LayoutParams(-1, -2))
 
+        val extras = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val blockedNow = Store.blocked(this).contains(group.mainKey)
+        extras.addView(tool(
+            if (blockedNow) getString(R.string.unblock) else getString(R.string.block),
+            if (blockedNow) Glass.INK else Glass.RED
+        ) {
+            val on = Store.toggleBlocked(this@DialerActivity, group.mainKey)
+            Toast.makeText(
+                this, if (on) R.string.blocked_toast else R.string.unblocked_toast, Toast.LENGTH_SHORT
+            ).show()
+            openGroup(group)
+        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
         if (ContactPhotos.has(this, group.key)) {
-            card.addView(tool(getString(R.string.remove_photo), Glass.RED) {
+            extras.addView(tool(getString(R.string.remove_photo), Glass.RED) {
                 ContactPhotos.clear(this@DialerActivity, group.key)
                 openGroup(group)
-            }, LinearLayout.LayoutParams(-1, dp(42f)).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
+            }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
         }
+        card.addView(extras, LinearLayout.LayoutParams(-1, -2))
 
         overlay.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(dp(14f), 0, dp(14f), bottomInset + dp(14f))
@@ -1086,6 +1133,35 @@ class DialerActivity : Activity() {
                 }
             }.start()
         }
+    }
+
+    /** One line of a contact's numbers: tap to call it, hold to put it on the keypad. */
+    private fun numberRow(raw: String, primary: Boolean): View {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Glass.row(this@DialerActivity)
+            setPadding(dp(14f), dp(11f), dp(12f), dp(11f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { Glass.tap(this); dialTarget(raw) }
+            setOnLongClickListener { Glass.tap(this); putNumber(raw); true }
+        }
+        line.addView(Glass.text(this, raw, 15f, Glass.INK).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (primary) {
+            line.addView(Glass.label(this, getString(R.string.primary)), LinearLayout.LayoutParams(-2, -2).apply {
+                rightMargin = dp(10f)
+            })
+        }
+        line.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_call_line)
+            setColorFilter(Glass.MUTED)
+            contentDescription = getString(R.string.call)
+        }, LinearLayout.LayoutParams(dp(20f), dp(20f)))
+        return line
     }
 
     private fun pill(label: String, fill: Int, ink: Int, filled: Boolean = false, action: () -> Unit) =

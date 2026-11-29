@@ -29,6 +29,9 @@ class DotMatrix(context: Context) : View(context), Choreographer.FrameCallback {
     private var pull = 0f
     private var down = false
 
+    /** How much a beat is still lifting the whole grid, 0..1. */
+    private var energy = 0f
+
     private val rippleT = FloatArray(5)
     private val rippleS = FloatArray(5)
     private val rippleX = FloatArray(5)
@@ -84,6 +87,22 @@ class DotMatrix(context: Context) : View(context), Choreographer.FrameCallback {
         wake()
     }
 
+    /**
+     * One beat: the grid swells everywhere and a ring rolls out from just above the middle. The call
+     * screen feeds this from the ringtone, so the dots move with the phone rather than beside it.
+     */
+    fun beat(strength: Float) {
+        val s = strength.coerceIn(0.2f, 1f)
+        energy = maxOf(energy, s)
+        val k = nextRipple
+        rippleT[k] = t
+        rippleS[k] = 0.95f * s
+        rippleX[k] = width / 2f
+        rippleY[k] = height * 0.42f
+        nextRipple = (k + 1) % rippleT.size
+        wake()
+    }
+
     /** A ring out from the middle of [v], whatever screen it lives on. */
     fun rippleFrom(v: View) {
         if (v.width == 0 || v.height == 0) return
@@ -121,7 +140,8 @@ class DotMatrix(context: Context) : View(context), Choreographer.FrameCallback {
         last = frameTimeNanos
         t += dt
         pull += ((if (down) 1f else 0f) - pull) * (dt * 9f).coerceIn(0f, 1f)
-        busy = down || pull > 0.02f
+        energy += (0f - energy) * (dt * 3.6f).coerceIn(0f, 1f)
+        busy = down || pull > 0.02f || energy > 0.012f
         for (i in rippleT.indices) {
             if (rippleS[i] > 0f && t - rippleT[i] > 1.05f) rippleS[i] = 0f
             if (rippleS[i] > 0f) busy = true
@@ -138,6 +158,10 @@ class DotMatrix(context: Context) : View(context), Choreographer.FrameCallback {
             while (x < width) {
                 var r = restR
                 var a = 8f
+                if (energy > 0.01f) {
+                    r += 2.4f * d * energy
+                    a += 52f * energy
+                }
                 if (pull > 0.01f) {
                     val dx = x - px
                     val dy = y - py
