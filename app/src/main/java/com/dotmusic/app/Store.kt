@@ -56,8 +56,12 @@ object Store {
     fun setBadgeEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("badge", on).apply()
     fun missedSoundEnabled(c: Context) = prefs(c).getBoolean("missed_sound", true)
     fun setMissedSoundEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("missed_sound", on).apply()
-    fun missedSoundUri(c: Context): String? = prefs(c).getString("missed_sound_uri", null)
+        fun missedSoundUri(c: Context): String? = prefs(c).getString("missed_sound_uri", null)
     fun setMissedSoundUri(c: Context, uri: String?) = prefs(c).edit().putString("missed_sound_uri", uri).apply()
+
+    /** Where Dot's video calls live: a Call instance's address, or a full meeting link. */
+    fun callUrl(c: Context) = prefs(c).getString("call_url", "").orEmpty()
+    fun setCallUrl(c: Context, url: String) = prefs(c).edit().putString("call_url", url).apply()
     fun hapticsEnabled(c: Context) = prefs(c).getBoolean("haptics", true)
     fun setHapticsEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("haptics", on).apply()
     fun vibrationEnabled(c: Context) = prefs(c).getBoolean("vibration", true)

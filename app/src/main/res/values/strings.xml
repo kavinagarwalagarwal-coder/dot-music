@@ -151,6 +151,17 @@
     <string name="faces_round">Dots in a disc</string>
     <string name="faces_square">Dots in a square</string>
     <string name="video_call">Video</string>
+    <string name="video_calls">Video calls</string>
+    <string name="video_address_hint">https://joincall.co/app</string>
+    <string name="video_address_note">Dot opens this address in its own screen and lets the page use the camera and the microphone. Paste a Call instance, or one meeting link.</string>
+    <string name="video_save">Save</string>
+    <string name="video_use_whatsapp">Use WhatsApp</string>
+    <string name="video_uses_whatsapp">Video goes to WhatsApp until an address is set</string>
+    <string name="video_saved">Video calls now open in Dot</string>
+    <string name="video_address_bad">Use an http or https address</string>
+    <string name="video_call_title">Video call</string>
+    <string name="video_close">Close video call</string>
+    <string name="video_need_permissions">Allow the camera and microphone to start the call</string>
     <string name="whatsapp_video_hint">Tap the video camera in WhatsApp to start the call</string>
     <string name="no_whatsapp">WhatsApp is not installed</string>
     <string name="no_video_for_number">That number is too short to video call</string>

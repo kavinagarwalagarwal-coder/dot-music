@@ -30,6 +30,7 @@ class SettingsActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var recordingsRow: LinearLayout
     private lateinit var fakeRow: LinearLayout
+    private lateinit var videoRow: LinearLayout
     private lateinit var blockedRow: LinearLayout
     private lateinit var fontRow: LinearLayout
     private lateinit var faceRow: LinearLayout
@@ -131,14 +132,16 @@ class SettingsActivity : Activity() {
         speedDialRow = setting(getString(R.string.speed_dial_desc), speedDialNote(), "1") { pickSpeedDial() }
         recordingsRow = setting(getString(R.string.call_recordings), recordingsNote(), "RC") { showRecordings() }
         fakeRow = setting(getString(R.string.fake_call), getString(R.string.fake_call_note), "FC") { pickFakeCall() }
+        videoRow = setting(getString(R.string.video_calls), videoNote(), "VC") { pickVideoUrl() }
         blockedRow = setting(getString(R.string.blocked_numbers), blockedNote(), "BL") { showBlocked() }
         list.addView(
-            group(phoneRow, speedDialRow, recordingsRow, fakeRow, blockedRow, infoLine(getString(R.string.voicemail_longpress)))
+            group(phoneRow, speedDialRow, recordingsRow, fakeRow, videoRow, blockedRow, infoLine(getString(R.string.voicemail_longpress)))
         )
         rows += phoneRow
         rows += speedDialRow
         rows += recordingsRow
         rows += fakeRow
+        rows += videoRow
         rows += blockedRow
 
         list.addView(section(getString(R.string.section_look)))
@@ -265,6 +268,7 @@ class SettingsActivity : Activity() {
         notes[missedSoundRow]?.text = missedSoundNote()
         notes[recordingsRow]?.text = recordingsNote()
         notes[fakeRow]?.text = getString(R.string.fake_call_note)
+        notes[videoRow]?.text = videoNote()
         notes[blockedRow]?.text = blockedNote()
         notes[fontRow]?.text = fontNote()
         notes[faceRow]?.text = faceNote()
@@ -297,6 +301,46 @@ class SettingsActivity : Activity() {
         val who = name.trim().ifEmpty { getString(R.string.fake_default_caller) }
         Store.setFakeName(this, who)
         startActivity(FakeCallActivity.intent(this, who, delay))
+    }
+
+    private fun videoNote(): String {
+        val url = Store.callUrl(this)
+        return if (url.isBlank()) getString(R.string.video_uses_whatsapp) else url
+    }
+
+    /** Where the Video button goes: a Call instance's address, or one meeting link. */
+    private fun pickVideoUrl() {
+        val edit = EditText(this).apply {
+            hint = getString(R.string.video_address_hint)
+            setText(Store.callUrl(this@SettingsActivity))
+            setSingleLine()
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            textSize = 16f
+            setTextColor(Glass.INK)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.video_calls)
+            .setMessage(R.string.video_address_note)
+            .setView(edit)
+            .setPositiveButton(R.string.video_save) { _, _ -> saveVideoUrl(edit.text.toString()) }
+            .setNeutralButton(R.string.video_use_whatsapp) { _, _ -> saveVideoUrl("") }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun saveVideoUrl(raw: String) {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isNotEmpty() && !trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+            Toast.makeText(this, R.string.video_address_bad, Toast.LENGTH_SHORT).show()
+            return
+        }
+        Store.setCallUrl(this, trimmed)
+        refreshRows()
+        Toast.makeText(
+            this,
+            if (trimmed.isEmpty()) R.string.video_uses_whatsapp else R.string.video_saved,
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun faceNote(): String =

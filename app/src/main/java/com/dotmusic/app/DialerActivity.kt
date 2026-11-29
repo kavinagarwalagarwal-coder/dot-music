@@ -1194,7 +1194,13 @@ class DialerActivity : Activity() {
             message(group.mainNumber)
         }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
         actions.addView(pill(getString(R.string.video_call), Color.WHITE, Glass.INK) {
-            WhatsApp.videoCall(this@DialerActivity, group.mainNumber)
+            // A configured Call address keeps the call in Dot; without one it goes to WhatsApp.
+            val address = Store.callUrl(this@DialerActivity)
+            if (address.isBlank()) {
+                WhatsApp.videoCall(this@DialerActivity, group.mainNumber)
+            } else {
+                startActivity(VideoCallActivity.intent(this@DialerActivity, address, group.name))
+            }
         }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
         card.addView(actions, LinearLayout.LayoutParams(-1, -2))
 
