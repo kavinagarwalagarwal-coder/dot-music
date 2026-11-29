@@ -114,9 +114,14 @@ object Glass {
     /**
      * The floating bar's surface: a translucent capsule with a sheen and a light edge, so whatever
      * sits behind it reads through. Cheap — one fill, one gradient, one highlight, one hairline.
+     * [strong] makes the milky bubble a selected tab sits in.
      */
-    fun liquid(c: Context, radius: Float = 999f): Drawable =
-        RippleDrawable(ColorStateList.valueOf(Color.argb(34, 255, 255, 255)), LiquidGlass(c, radius), null)
+    fun liquid(c: Context, radius: Float = 999f, strong: Boolean = false): Drawable =
+        RippleDrawable(
+            ColorStateList.valueOf(Color.argb(if (strong) 44 else 30, 255, 255, 255)),
+            LiquidGlass(c, radius, strong),
+            null
+        )
 
     /** A solid pill, for the one filled button on a screen. Flat, no gloss. */
     fun fill(c: Context, color: Int, radius: Float = 26f): RippleDrawable = RippleDrawable(
@@ -235,33 +240,62 @@ object Glass {
 }
 
 /**
- * Liquid glass: a dark translucent capsule, one soft sheen across its top and a single hairline edge.
- * No sweep, no blur, no highlight chasing the finger — those read as a grey smear on a near-black
- * screen, so the surface stays quiet and lets what sits on it do the talking.
+ * Liquid glass: a milky capsule, a soft sheen across its top, one bright highlight just inside the
+ * top edge, a quiet shade at the foot and a rim that fades from bright to soft — the small set of
+ * cues that make a translucent shape read as glass instead of a grey pill.
  */
-private class LiquidGlass(context: Context, radiusDp: Float) : Drawable() {
+private class LiquidGlass(context: Context, radiusDp: Float, strong: Boolean) : Drawable() {
     private val density = context.resources.displayMetrics.density
     private val radius = radiusDp * density
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 14, 14, 16) }
+    private val milky = strong
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(if (strong) 46 else 26, 255, 255, 255)
+    }
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val spark = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = density
-        color = Color.argb(34, 255, 255, 255)
+        color = Color.argb(if (strong) 150 else 70, 255, 255, 255)
     }
     private var gloss: LinearGradient? = null
+    private var sparkle: RadialGradient? = null
+    private var foot: LinearGradient? = null
+    private var rim: LinearGradient? = null
 
     override fun onBoundsChange(bounds: Rect) {
         val top = bounds.top.toFloat()
+        val left = bounds.left.toFloat()
+        val width = bounds.width().toFloat().coerceAtLeast(1f)
         val height = bounds.height().toFloat().coerceAtLeast(1f)
         gloss = LinearGradient(
-            0f, top, 0f, top + height * 0.62f,
+            0f, top, 0f, top + height * 0.8f,
             intArrayOf(
-                Color.argb(26, 255, 255, 255),
-                Color.argb(6, 255, 255, 255),
+                Color.argb(48, 255, 255, 255),
+                Color.argb(10, 255, 255, 255),
                 Color.TRANSPARENT
             ),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
+        )
+        sparkle = RadialGradient(
+            left + width * 0.32f, top - height * 0.1f, kotlin.math.max(width * 0.55f, 1f),
+            intArrayOf(Color.argb(if (strong) 80 else 44, 255, 255, 255), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP
+        )
+        foot = LinearGradient(
+            0f, top + height * 0.42f, 0f, top + height,
+            intArrayOf(Color.TRANSPARENT, Color.argb(34, 0, 0, 0)),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+        )
+        rim = LinearGradient(
+            left, top, left + width * 0.55f, top + height,
+            intArrayOf(
+                Color.argb(if (strong) 210 else 130, 255, 255, 255),
+                Color.argb(62, 255, 255, 255),
+                Color.argb(24, 255, 255, 255)
+            ),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
     }
 
@@ -274,23 +308,39 @@ private class LiquidGlass(context: Context, radiusDp: Float) : Drawable() {
         val bo = b.bottom.toFloat()
 
         canvas.drawRoundRect(l, t, r, bo, radius, radius, body)
+        sparkle?.let {
+            spark.shader = it
+            canvas.drawRoundRect(l, t, r, bo, radius, radius, spark)
+            spark.shader = null
+        }
         gloss?.let {
             sheen.shader = it
             canvas.drawRoundRect(l, t, r, bo, radius, radius, sheen)
             sheen.shader = null
         }
+        foot?.let {
+            shade.shader = it
+            canvas.drawRoundRect(l, t, r, bo, radius, radius, shade)
+            shade.shader = null
+        }
+        rim?.let { edge.shader = it }
         canvas.drawRoundRect(l, t, r, bo, radius, radius, edge)
+        edge.shader = null
     }
 
     override fun setAlpha(alpha: Int) {
         body.alpha = alpha
         sheen.alpha = alpha
+        spark.alpha = alpha
+        shade.alpha = alpha
         edge.alpha = alpha
     }
 
     override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
         body.colorFilter = colorFilter
         sheen.colorFilter = colorFilter
+        spark.colorFilter = colorFilter
+        shade.colorFilter = colorFilter
         edge.colorFilter = colorFilter
     }
 

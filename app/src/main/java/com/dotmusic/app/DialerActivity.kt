@@ -233,7 +233,12 @@ class DialerActivity : Activity() {
         }, dockSlot())
         // The bar is glass: the backdrop is refracted behind it, then a translucent rim keeps the
         // labels readable. Both layers are Views so no Compose is needed (see LiquidGlassView.kt).
-        val backdrop = GlassBackdropView(this).apply { source = aura }
+        val backdrop = GlassBackdropView(this).apply {
+            source = aura
+            reachDp = 24f
+            bendDp = 18f
+            softnessDp = 12f
+        }
         val rim = GlassRimView(this).apply { live = backdrop.live }
         val shell = FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(-1, -1))
@@ -315,18 +320,21 @@ class DialerActivity : Activity() {
         if (!::dock.isInitialized) return
         dockItems.forEachIndexed { i, item ->
             val on = i == index
-            item.background = if (on) Glass.fill(this, Glass.blend(Glass.CARD, Color.WHITE, 0.22f), 999f)
-            else Glass.row(this)
+            // The tab you are on is its own brighter drop of glass, raised a touch above the bar;
+            // the rest are quiet circles sitting inside the bar's capsule.
+            item.background = if (on) Glass.liquid(this, 999f, strong = true) else Glass.row(this)
             val side = dp(if (on) 18f else 13f)
             item.setPadding(side, 0, side, 0)
             dockIcons[i].setColorFilter(if (on) Glass.INK else Glass.MUTED)
             val text = dockLabels[i]
             text.visibility = if (on) View.VISIBLE else View.GONE
             item.animate().cancel()
+            val raised = if (on) -dp(2f).toFloat() else 0f
             if (!animate) {
                 text.alpha = 1f
                 item.scaleX = 1f
                 item.scaleY = 1f
+                item.translationY = raised
                 return@forEachIndexed
             }
             if (on) {
@@ -334,8 +342,10 @@ class DialerActivity : Activity() {
                 text.animate().alpha(1f).setDuration(200).start()
                 item.scaleX = 0.94f
                 item.scaleY = 0.94f
-                item.animate().scaleX(1f).scaleY(1f)
+                item.animate().scaleX(1f).scaleY(1f).translationY(raised)
                     .setDuration(240).setInterpolator(Motion.spring).start()
+            } else {
+                item.animate().translationY(0f).setDuration(220).setInterpolator(Motion.out).start()
             }
         }
     }
