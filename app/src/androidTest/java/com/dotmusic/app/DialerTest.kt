@@ -66,7 +66,6 @@ class DialerTest {
     @Test fun timerFormats() {
         val record = DotRecord(context)
         record.subtitle = "00:07"
-        record.progress = 0.1f
         assertEquals("00:07", record.subtitle)
         SystemClock.sleep(1)
     }
