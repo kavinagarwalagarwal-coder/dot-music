@@ -34,6 +34,7 @@ class FakeCallActivity : Activity() {
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var beat: RingBeat? = null
+    private var ringing = false
     private var answered = false
     private var startedAt = 0L
     private var bottomInset = 0
@@ -195,6 +196,8 @@ class FakeCallActivity : Activity() {
     // ---------------------------------------------------------------- the pretend call
 
     private fun startRinging() {
+        if (ringing || answered) return
+        ringing = true
         beat = RingBeat(aura.matrix).also { it.start(this) }
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -215,12 +218,16 @@ class FakeCallActivity : Activity() {
         record.progress = 0.12f
     }
 
+    /** Stops the sound, the buzz and the ticking, whether the call was ended, declined or left. */
     private fun stopRinging() {
-        runCatching { ringtone?.stop() }
+        ringtone?.let { sound -> runCatching { if (sound.isPlaying) sound.stop() } }
         ringtone = null
-        runCatching { vibrator?.cancel() }
+        vibrator?.let { buzz -> runCatching { buzz.cancel() } }
+        vibrator = null
         beat?.stop()
         beat = null
+        ringing = false
+        handler.removeCallbacks(tick)
     }
 
     private fun answer() {
@@ -243,6 +250,17 @@ class FakeCallActivity : Activity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (::aura.isInitialized) aura.matrix.track(ev)
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (answered) handler.post(tick) else startRinging()
+    }
+
+    /** Leaving the app silences the ring and the vibration; coming back resumes them. */
+    override fun onStop() {
+        stopRinging()
+        super.onStop()
     }
 
     override fun onResume() {

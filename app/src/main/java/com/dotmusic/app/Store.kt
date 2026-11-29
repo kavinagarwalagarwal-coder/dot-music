@@ -75,6 +75,10 @@ object Store {
     fun peopleGrid(c: Context) = prefs(c).getBoolean("people_grid", false)
     fun setPeopleGrid(c: Context, grid: Boolean) = prefs(c).edit().putBoolean("people_grid", grid).apply()
 
+    /** Faces drawn as dotted discs, or as squares of dots. */
+    fun facesRound(c: Context) = prefs(c).getBoolean("faces_round", true)
+    fun setFacesRound(c: Context, round: Boolean) = prefs(c).edit().putBoolean("faces_round", round).apply()
+
     /** Says who is calling out loud before you reach the phone. */
     fun announceCaller(c: Context) = prefs(c).getBoolean("announce", false)
     fun setAnnounceCaller(c: Context, on: Boolean) = prefs(c).edit().putBoolean("announce", on).apply()
@@ -161,14 +165,15 @@ object ContactPhotos {
     /** The photo as a small dot disc, for lists and cards. */
     fun avatar(c: Context, key: String, sizePx: Int, mono: Boolean = false): Bitmap? {
         val source = load(c, key) ?: return null
-        val cacheKey = "avatar|$key|$sizePx|$mono"
+        val round = facesRound(c)
+        val cacheKey = "avatar|$key|$sizePx|$mono|$round"
         cache.get(cacheKey)?.let { return it }
-        val art = DotArt.cover(source, n = 19, size = sizePx, mono = mono, disc = true)
+        val art = DotArt.cover(source, n = 19, size = sizePx, mono = mono, disc = round)
         cache.put(cacheKey, art)
         return art
     }
 
     /** A dot disc drawn from a bitmap that isn't stored (an address-book photo, say). */
-    fun dotsOf(source: Bitmap, sizePx: Int, mono: Boolean = false): Bitmap =
-        DotArt.cover(source, n = 19, size = sizePx, mono = mono, disc = true)
+    fun dotsOf(source: Bitmap, sizePx: Int, mono: Boolean = false, disc: Boolean = true): Bitmap =
+        DotArt.cover(source, n = 19, size = sizePx, mono = mono, disc = disc)
 }

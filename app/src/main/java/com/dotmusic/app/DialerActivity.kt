@@ -1040,10 +1040,11 @@ class DialerActivity : Activity() {
         val mono = Store.whiteDots(this)
         ContactPhotos.avatar(this, key, sizePx, mono)?.let { return it }
         if (!photoUri.isNullOrBlank()) {
-            val cacheKey = "$photoUri|$sizePx|$mono"
+            val round = Store.facesRound(this)
+            val cacheKey = "$photoUri|$sizePx|$mono|$round"
             systemPhotos.get(cacheKey)?.let { return it }
             ContactPhotos.decode(this, Uri.parse(photoUri))?.let { source ->
-                val dots = ContactPhotos.dotsOf(source, sizePx, mono)
+                val dots = ContactPhotos.dotsOf(source, sizePx, mono, round)
                 systemPhotos.put(cacheKey, dots)
                 return dots
             }
@@ -1175,6 +1176,9 @@ class DialerActivity : Activity() {
         actions.addView(pill(getString(R.string.message), Color.WHITE, Glass.INK) {
             message(group.mainNumber)
         }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
+        actions.addView(pill(getString(R.string.video_call), Color.WHITE, Glass.INK) {
+            WhatsApp.videoCall(this@DialerActivity, group.mainNumber)
+        }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), dp(14f), dp(4f), 0) })
         card.addView(actions, LinearLayout.LayoutParams(-1, -2))
 
         val tools = LinearLayout(this).apply {
@@ -1201,29 +1205,47 @@ class DialerActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(10f), dp(4f), 0) })
         card.addView(tools, LinearLayout.LayoutParams(-1, -2))
 
-        val extras = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        extras.addView(tool(getString(R.string.fake_call)) {
+        // Two to a line, so a long label on a narrow phone is never cut to "Remove ph…".
+        val extraActions = ArrayList<Triple<String, Int, () -> Unit>>()
+        extraActions += Triple(getString(R.string.fake_call), Glass.INK, {
             startActivity(FakeCallActivity.intent(this@DialerActivity, group.name))
-        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
+        })
         val blockedNow = Store.blocked(this).contains(group.mainKey)
-        extras.addView(tool(
+        extraActions += Triple(
             if (blockedNow) getString(R.string.unblock) else getString(R.string.block),
-            if (blockedNow) Glass.INK else Glass.RED
-        ) {
-            val on = Store.toggleBlocked(this@DialerActivity, group.mainKey)
-            Toast.makeText(
-                this, if (on) R.string.blocked_toast else R.string.unblocked_toast, Toast.LENGTH_SHORT
-            ).show()
-            openGroup(group)
-        }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
+            if (blockedNow) Glass.INK else Glass.RED,
+            {
+                val on = Store.toggleBlocked(this@DialerActivity, group.mainKey)
+                Toast.makeText(
+                    this, if (on) R.string.blocked_toast else R.string.unblocked_toast, Toast.LENGTH_SHORT
+                ).show()
+                openGroup(group)
+            }
+        )
         if (ContactPhotos.has(this, group.key)) {
-            extras.addView(tool(getString(R.string.remove_photo), Glass.RED) {
+            extraActions += Triple(getString(R.string.remove_photo), Glass.RED, {
                 ContactPhotos.clear(this@DialerActivity, group.key)
                 openGroup(group)
-            }, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
+            })
+        }
+        val extras = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        extraActions.chunked(2).forEach { pair ->
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            pair.forEach { act ->
+                line.addView(
+                    tool(act.first, act.second, act.third),
+                    LinearLayout.LayoutParams(0, dp(44f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) }
+                )
+            }
+            if (pair.size == 1) {
+                line.addView(View(this), LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
+                    setMargins(dp(4f), dp(8f), dp(4f), 0)
+                })
+            }
+            extras.addView(line, LinearLayout.LayoutParams(-1, -2))
         }
         card.addView(extras, LinearLayout.LayoutParams(-1, -2))
 
@@ -1306,7 +1328,10 @@ class DialerActivity : Activity() {
         TextView(this).apply {
             text = label
             typeface = Glass.medium(this@DialerActivity)
-            textSize = 13f
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(6f), 0, dp(6f), 0)
             gravity = Gravity.CENTER
             setTextColor(tint)
             background = Glass.panel(this@DialerActivity, 16f)

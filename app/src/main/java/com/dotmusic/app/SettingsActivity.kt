@@ -34,7 +34,11 @@ class SettingsActivity : Activity() {
     private lateinit var fakeRow: LinearLayout
     private lateinit var blockedRow: LinearLayout
     private lateinit var fontRow: LinearLayout
+    private lateinit var faceRow: LinearLayout
     private lateinit var announceRow: LinearLayout
+    private lateinit var countdownBar: TextView
+    private var countdownWho = ""
+    private var countdownLeft = 0
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var phoneRow: LinearLayout
@@ -68,6 +72,12 @@ class SettingsActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Glass.tapListener = null
+    }
+
+    /** The countdown only lives in this screen, so leaving the screen ends it rather than lying. */
+    override fun onStop() {
+        cancelCountdown()
+        super.onStop()
     }
 
     /** The dot grid answers a finger here too, not only on the dialer. */
@@ -144,6 +154,23 @@ class SettingsActivity : Activity() {
         rows += fakeRow
         rows += blockedRow
 
+        countdownBar = Glass.text(this, "", 12.5f, Glass.INK).apply {
+            gravity = Gravity.CENTER
+            background = Glass.panel(this@SettingsActivity, 16f)
+            setPadding(dp(12f), 0, dp(12f), 0)
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            setOnClickListener {
+                Glass.tap(this)
+                cancelCountdown()
+                Toast.makeText(this@SettingsActivity, R.string.fake_cancelled, Toast.LENGTH_SHORT).show()
+            }
+        }
+        list.addView(countdownBar, LinearLayout.LayoutParams(-1, dp(44f)).apply {
+            setMargins(dp(2f), dp(8f), dp(2f), 0)
+        })
+
         list.addView(section(getString(R.string.section_look)))
         dotsRow = setting(getString(R.string.white_dots), "", "DO") {
             Store.setWhiteDots(this, !Store.whiteDots(this))
@@ -152,12 +179,17 @@ class SettingsActivity : Activity() {
         hapticsRow = setting(getString(R.string.haptics), hapticsNote(), "HA") { toggleHaptics() }
         vibrationRow = setting(getString(R.string.vibration), vibrationNote(), "VI") { toggleVibration() }
         fontRow = setting(getString(R.string.font_size), fontNote(), "AA") { cycleFont() }
+        faceRow = setting(getString(R.string.face_shape), faceNote(), "FS") {
+            Store.setFacesRound(this, !Store.facesRound(this))
+            refreshRows()
+        }
         announceRow = setting(getString(R.string.call_announcements), announceNote(), "AN") { toggleAnnounce() }
-        list.addView(group(dotsRow, hapticsRow, vibrationRow, fontRow, announceRow))
+        list.addView(group(dotsRow, hapticsRow, vibrationRow, fontRow, faceRow, announceRow))
         rows += dotsRow
         rows += hapticsRow
         rows += vibrationRow
         rows += fontRow
+        rows += faceRow
         rows += announceRow
 
         list.addView(section(getString(R.string.section_missed)))
@@ -265,6 +297,7 @@ class SettingsActivity : Activity() {
         notes[fakeRow]?.text = getString(R.string.fake_call_note)
         notes[blockedRow]?.text = blockedNote()
         notes[fontRow]?.text = fontNote()
+        notes[faceRow]?.text = faceNote()
         notes[announceRow]?.text = announceNote()
     }
 
@@ -296,12 +329,37 @@ class SettingsActivity : Activity() {
             startActivity(FakeCallActivity.intent(this, who))
             return
         }
-        Toast.makeText(this, getString(R.string.fake_scheduled, 15), Toast.LENGTH_SHORT).show()
-        handler.postDelayed(
-            { if (!isFinishing && !isDestroyed) startActivity(FakeCallActivity.intent(this, who)) },
-            delay
-        )
+        // A countdown on this screen, not a background alarm: it is honest about needing the app open.
+        cancelCountdown()
+        countdownWho = who
+        countdownLeft = (delay / 1000L).toInt().coerceAtLeast(1)
+        countdownBar.visibility = View.VISIBLE
+        countdownBar.text = getString(R.string.fake_counting, countdownLeft)
+        handler.post(countdown)
     }
+
+    private val countdown = object : Runnable {
+        override fun run() {
+            if (countdownLeft <= 0) {
+                val who = countdownWho
+                cancelCountdown()
+                if (!isFinishing && !isDestroyed) startActivity(FakeCallActivity.intent(this@SettingsActivity, who))
+                return
+            }
+            countdownBar.text = getString(R.string.fake_counting, countdownLeft)
+            countdownLeft--
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun cancelCountdown() {
+        handler.removeCallbacks(countdown)
+        countdownLeft = 0
+        if (::countdownBar.isInitialized) countdownBar.visibility = View.GONE
+    }
+
+    private fun faceNote(): String =
+        if (Store.facesRound(this)) getString(R.string.faces_round) else getString(R.string.faces_square)
 
     private fun blockedNote(): String {
         val count = Store.blocked(this).size
