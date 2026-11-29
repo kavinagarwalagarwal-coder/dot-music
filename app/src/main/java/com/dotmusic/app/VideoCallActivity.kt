@@ -30,7 +30,8 @@ import android.widget.Toast
 class VideoCallActivity : Activity() {
     private lateinit var web: WebView
     private var pending: PermissionRequest? = null
-    private var pendingMask = 0L
+    private var pendingVideo = false
+    private var pendingAudio = false
 
     private fun dp(v: Float) = Glass.px(this, v)
     private fun granted(permission: String) =
@@ -73,26 +74,26 @@ class VideoCallActivity : Activity() {
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    val media = request.resources and MEDIA
-                    if (media == 0L) {
+                    // The page asks with a list of resource ids, not a bitmask.
+                    val asked = request.resources
+                    val video = asked.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                    val audio = asked.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if (!video && !audio) {
                         request.deny()
                         return
                     }
                     pending?.deny()
                     pending = request
-                    pendingMask = media
+                    pendingVideo = video
+                    pendingAudio = audio
                     val missing = ArrayList<String>()
-                    if (media and PermissionRequest.RESOURCE_VIDEO_CAPTURE != 0L &&
-                        !granted(Manifest.permission.CAMERA)
-                    ) {
+                    if (video && !granted(Manifest.permission.CAMERA)) {
                         missing += Manifest.permission.CAMERA
                     }
-                    if (media and PermissionRequest.RESOURCE_AUDIO_CAPTURE != 0L &&
-                        !granted(Manifest.permission.RECORD_AUDIO)
-                    ) {
+                    if (audio && !granted(Manifest.permission.RECORD_AUDIO)) {
                         missing += Manifest.permission.RECORD_AUDIO
                     }
-                    if (missing.isEmpty()) allow(request, media) else requestPermissions(missing.toTypedArray(), REQ_MEDIA)
+                    if (missing.isEmpty()) allow(request, video, audio) else requestPermissions(missing.toTypedArray(), REQ_MEDIA)
                 }
 
                 override fun onPermissionRequestCanceled(request: PermissionRequest) {
@@ -151,19 +152,15 @@ class VideoCallActivity : Activity() {
     }
 
     /** Grant only what the page asked for and the phone actually allowed. */
-    private fun allow(request: PermissionRequest, mask: Long) {
-        var allowed = 0L
-        if (mask and PermissionRequest.RESOURCE_VIDEO_CAPTURE != 0L && granted(Manifest.permission.CAMERA)) {
-            allowed = allowed or PermissionRequest.RESOURCE_VIDEO_CAPTURE
-        }
-        if (mask and PermissionRequest.RESOURCE_AUDIO_CAPTURE != 0L && granted(Manifest.permission.RECORD_AUDIO)) {
-            allowed = allowed or PermissionRequest.RESOURCE_AUDIO_CAPTURE
-        }
-        if (allowed == 0L) {
+    private fun allow(request: PermissionRequest, video: Boolean, audio: Boolean) {
+        val allowed = ArrayList<Long>()
+        if (video && granted(Manifest.permission.CAMERA)) allowed += PermissionRequest.RESOURCE_VIDEO_CAPTURE
+        if (audio && granted(Manifest.permission.RECORD_AUDIO)) allowed += PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        if (allowed.isEmpty()) {
             request.deny()
             Toast.makeText(this, R.string.video_need_permissions, Toast.LENGTH_LONG).show()
         } else {
-            request.grant(allowed)
+            request.grant(allowed.toLongArray())
         }
         pending = null
     }
@@ -173,7 +170,7 @@ class VideoCallActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_MEDIA) return
         val request = pending ?: return
-        allow(request, pendingMask)
+        allow(request, pendingVideo, pendingAudio)
     }
 
     @Deprecated("A video call has somewhere to go back to in the page.")
@@ -195,9 +192,6 @@ class VideoCallActivity : Activity() {
         private const val EXTRA_URL = "com.dotmusic.app.VIDEO_URL"
         private const val EXTRA_NAME = "com.dotmusic.app.VIDEO_NAME"
         private const val REQ_MEDIA = 47
-
-        private val MEDIA =
-            PermissionRequest.RESOURCE_VIDEO_CAPTURE or PermissionRequest.RESOURCE_AUDIO_CAPTURE
 
         fun intent(context: Context, url: String, name: String) =
             Intent(context, VideoCallActivity::class.java).apply {
