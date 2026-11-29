@@ -1158,7 +1158,10 @@ class DialerActivity : Activity() {
         overlay.addView(AuraBackdrop(this), FrameLayout.LayoutParams(-1, -1))
 
         // A whole page now: its own header, its own scroll, and the actions pinned at the foot.
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(48f), 0, dp(16f)) // safe fallback until the insets listener runs
+        }
         overlay.addView(page, FrameLayout.LayoutParams(-1, -1))
         overlay.setOnApplyWindowInsetsListener { _, insets ->
             @Suppress("DEPRECATION")
@@ -1200,13 +1203,12 @@ class DialerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(4f), dp(18f), dp(18f))
         }
-        val scroll = ScrollView(this).apply {
+        page.addView(ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipToPadding = false
             addView(card, FrameLayout.LayoutParams(-1, -2))
-        }
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val record = DotRecord(this).apply {
             showInfo = false
@@ -1397,6 +1399,8 @@ class DialerActivity : Activity() {
             includeFontPadding = false
             maxLines = 1
             setTextColor(ink)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             background = if (filled) Glass.fill(this@DialerActivity, fill, 26f)
             else Glass.panel(this@DialerActivity, 26f)
             isClickable = true
