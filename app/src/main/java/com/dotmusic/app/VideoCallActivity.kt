@@ -74,7 +74,7 @@ class VideoCallActivity : Activity() {
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    // The page asks with a list of resource ids, not a bitmask.
+                    // The page asks with a list of resource names, not a bitmask.
                     val asked = request.resources
                     val video = asked.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
                     val audio = asked.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
@@ -153,14 +153,14 @@ class VideoCallActivity : Activity() {
 
     /** Grant only what the page asked for and the phone actually allowed. */
     private fun allow(request: PermissionRequest, video: Boolean, audio: Boolean) {
-        val allowed = ArrayList<Long>()
-        if (video && granted(Manifest.permission.CAMERA)) allowed += PermissionRequest.RESOURCE_VIDEO_CAPTURE
-        if (audio && granted(Manifest.permission.RECORD_AUDIO)) allowed += PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        val allowed = ArrayList<String>()
+        if (video && granted(Manifest.permission.CAMERA)) allowed.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+        if (audio && granted(Manifest.permission.RECORD_AUDIO)) allowed.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
         if (allowed.isEmpty()) {
             request.deny()
             Toast.makeText(this, R.string.video_need_permissions, Toast.LENGTH_LONG).show()
         } else {
-            request.grant(allowed.toLongArray())
+            request.grant(allowed.toTypedArray())
         }
         pending = null
     }
