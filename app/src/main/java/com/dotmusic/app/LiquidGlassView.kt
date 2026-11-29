@@ -39,7 +39,10 @@ class GlassBackdropView(context: Context) : View(context) {
     var reachDp = 22f
 
     /** How far the bent edge pushes the backdrop, in dp. */
-    var bendDp = 16f
+    var bendDp = 24f
+
+    /** How much the centre pulls inward, for the magnifying-lens feel, 0..1. */
+    var depthEffect = 0.28f
 
     /** The blur inside the glass, in dp. */
     var softnessDp = 11f
@@ -67,6 +70,40 @@ class GlassBackdropView(context: Context) : View(context) {
         if (!live) visibility = GONE
     }
 
+    // The backdrop has to redraw every frame, otherwise the refraction freezes on the first
+    // picture of whatever sat behind it and never "moves" when the page behind it animates.
+    private var running = false
+    private var lastFrame = 0L
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (live) {
+            running = true
+            lastFrame = 0L
+            android.view.Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+    }
+    override fun onDetachedFromWindow() {
+        running = false
+        android.view.Choreographer.getInstance().removeFrameCallback(frameCallback)
+        super.onDetachedFromWindow()
+    }
+    private val frameCallback = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            invalidate()
+            android.view.Choreographer.getInstance().postFrameCallbackDelayed(this, 33L)
+        }
+    }
+
+    /** Re-run the shader attach after a property (reach/bend/...) changes at runtime. */
+    fun reattach() {
+        if (!live) return
+        val glass = lens as? Refraction ?: return
+        if (width <= 0 || height <= 0) return
+        runCatching { glass.attach(this, width, height, density, radiusFor(width.toFloat(), height.toFloat()), reachDp, bendDp, softnessDp, depthEffect, lift) }
+            .onFailure { setRenderEffect(null); visibility = GONE }
+    }
+
     private fun radiusFor(w: Float, h: Float): Float {
         val corner = if (cornerDp <= 0f) min(w, h) / 2f else cornerDp * density
         return min(corner, min(w, h) / 2f)
@@ -77,7 +114,7 @@ class GlassBackdropView(context: Context) : View(context) {
         val glass = lens as? Refraction ?: return
         if (w <= 0 || h <= 0) return
         runCatching {
-            glass.attach(this, w, h, density, radiusFor(w.toFloat(), h.toFloat()), reachDp, bendDp, softnessDp, lift)
+            glass.attach(this, w, h, density, radiusFor(w.toFloat(), h.toFloat()), reachDp, bendDp, softnessDp, depthEffect, lift)
         }.onFailure {
             setRenderEffect(null)
             visibility = GONE
@@ -119,13 +156,14 @@ class GlassBackdropView(context: Context) : View(context) {
             reachDp: Float,
             bendDp: Float,
             softnessDp: Float,
+            depthEffect: Float,
             lift: Float
         ) {
             shader.setFloatUniform("size", w.toFloat(), h.toFloat())
             shader.setFloatUniform("cornerRadii", floatArrayOf(radius, radius, radius, radius))
             shader.setFloatUniform("refractionHeight", reachDp * density)
             shader.setFloatUniform("refractionAmount", -bendDp * density)
-            shader.setFloatUniform("depthEffect", 0f)
+            shader.setFloatUniform("depthEffect", depthEffect)
             shader.setFloatUniform("lift", lift)
             view.setRenderEffect(
                 RenderEffect.createChainEffect(
@@ -237,6 +275,31 @@ class GlassRimView(context: Context) : View(context) {
         color = Color.argb(40, 255, 255, 255)
     }
 
+    // A slowly drifting highlight, so the glass reads as alive instead of a sticker.
+    private var phase = 0f
+    private var running = false
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (live) {
+            running = true
+            android.view.Choreographer.getInstance().postFrameCallback(driftCallback)
+        }
+    }
+    override fun onDetachedFromWindow() {
+        running = false
+        android.view.Choreographer.getInstance().removeFrameCallback(driftCallback)
+        super.onDetachedFromWindow()
+    }
+    private val driftCallback = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            phase += 0.012f
+            if (phase > 6.283f) phase -= 6.283f
+            invalidate()
+            android.view.Choreographer.getInstance().postFrameCallbackDelayed(this, 40L)
+        }
+    }
+
     private var gloss: LinearGradient? = null
     private var sparkle: RadialGradient? = null
     private var foot: LinearGradient? = null
@@ -293,7 +356,13 @@ class GlassRimView(context: Context) : View(context) {
 
             sparkle?.let {
                 spark.shader = it
+                canvas.save()
+                canvas.translate(
+                    kotlin.math.sin(phase) * (w * 0.06f),
+                    kotlin.math.cos(phase * 0.7f) * (h * 0.04f)
+                )
                 canvas.drawRoundRect(0f, 0f, w, h, radius, radius, spark)
+                canvas.restore()
                 spark.shader = null
             }
             gloss?.let {

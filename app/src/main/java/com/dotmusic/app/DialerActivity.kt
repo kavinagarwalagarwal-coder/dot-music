@@ -58,7 +58,7 @@ class DialerActivity : Activity() {
     private lateinit var aura: AuraBackdrop
     private lateinit var dock: LinearLayout
     private lateinit var dockHolder: FrameLayout
-    private val dockItems = ArrayList<LinearLayout>()
+    private val dockItems = ArrayList<FrameLayout>()
     private val dockIcons = ArrayList<ImageView>()
     private val dockLabels = ArrayList<TextView>()
 
@@ -223,89 +223,94 @@ class DialerActivity : Activity() {
      * page you are on, a quiet circle for each of the others, floating over the list. Nothing sits
      * between the title and the content.
      */
+    /**
+     * Each tab is its own piece of glass: the backdrop behind it is drawn through a rounded-rect
+     * refraction shader, so the dot grid warps at its rim and moves as the page behind it animates,
+     * and a bright rim sits on top. Nothing here is one shared capsule — that is what makes it read
+     * like the iOS bar instead of a grey pill.
+     */
     private fun buildDock() {
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(6f), 0, dp(6f), 0)
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
         }
-        dock.addView(dockItem(PAGE_KEYPAD, R.drawable.ic_dialpad, getString(R.string.tab_keypad)), dockSlot())
-        dock.addView(dockItem(PAGE_RECENTS, R.drawable.ic_call_line, getString(R.string.tab_recents)), dockSlot())
-        dock.addView(dockItem(PAGE_CONTACTS, R.drawable.ic_people, getString(R.string.tab_people)), dockSlot())
-        dock.addView(dockItem(PAGE_STARS, R.drawable.ic_star_outline, getString(R.string.tab_stars)), dockSlot())
+        dock.addView(dockItem(PAGE_KEYPAD, R.drawable.ic_dialpad, getString(R.string.tab_keypad)))
+        dock.addView(dockItem(PAGE_RECENTS, R.drawable.ic_call_line, getString(R.string.tab_recents)))
+        dock.addView(dockItem(PAGE_CONTACTS, R.drawable.ic_people, getString(R.string.tab_people)))
+        dock.addView(dockItem(PAGE_STARS, R.drawable.ic_star_outline, getString(R.string.tab_stars)))
         dock.addView(dockLink(R.drawable.ic_settings, getString(R.string.settings_title)) {
             startActivity(Intent(this@DialerActivity, SettingsActivity::class.java))
-        }, dockSlot())
-        // The bar is glass: the backdrop is refracted behind it, then a translucent rim keeps the
-        // labels readable. Both layers are Views so no Compose is needed (see LiquidGlassView.kt).
-        val backdrop = GlassBackdropView(this).apply {
-            source = aura
-            reachDp = 24f
-            bendDp = 18f
-            softnessDp = 12f
-        }
-        val rim = GlassRimView(this).apply { live = backdrop.live }
-        val shell = FrameLayout(this).apply {
-            addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-            addView(rim, FrameLayout.LayoutParams(-1, -1))
-            addView(dock, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
-        }
+        })
         dockHolder = FrameLayout(this).apply {
             setPadding(0, 0, 0, bottomInset + dp(12f))
-            addView(shell, FrameLayout.LayoutParams(-2, dp(52f), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         root.addView(dockHolder, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         updateDock(PAGE_RECENTS, false)
         Motion.enter(dockHolder, 160, 20f)
     }
 
-    private fun dockSlot() = LinearLayout.LayoutParams(-2, dp(46f)).apply {
-        setMargins(dp(2f), 0, dp(2f), 0)
+    /** Wraps [content] in its own refracting glass pill and remembers the two layers on the shell. */
+    private fun glassPill(content: View, selected: Boolean): FrameLayout {
+        val shell = FrameLayout(this)
+        val backdrop = GlassBackdropView(this).apply {
+            source = aura
+            cornerDp = 999f
+            reachDp = 30f
+            bendDp = 24f
+            softnessDp = 14f
+            depthEffect = 0.28f
+            lift = if (selected) 1.08f else 1.02f
+        }
+        val rim = GlassRimView(this).apply {
+            live = backdrop.live
+            cornerDp = 999f
+            lift = if (selected) 1f else 0.35f
+        }
+        shell.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+        shell.addView(rim, FrameLayout.LayoutParams(-1, -1))
+        shell.addView(content, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        shell.tag = arrayOf(backdrop, rim)
+        return shell
     }
 
     /** A dock item that leaves for another screen instead of switching page, so the page indexes
      * stay as they are and nothing else has to change. */
-    private fun dockLink(icon: Int, name: String, onClick: () -> Unit): LinearLayout {
-        val item = LinearLayout(this).apply {
+    private fun dockLink(icon: Int, name: String, onClick: () -> Unit): FrameLayout {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            contentDescription = name
-            background = Glass.row(this@DialerActivity)
             setPadding(dp(13f), 0, dp(13f), 0)
-            Motion.press(this, 0.94f)
-            setOnClickListener { Glass.tap(this); onClick() }
         }
-        item.addView(ImageView(this).apply {
+        content.addView(ImageView(this).apply {
             setImageResource(icon)
             setColorFilter(Glass.MUTED)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams(dp(21f), dp(21f)))
-        return item
+        val shell = glassPill(content, selected = false)
+        shell.isClickable = true
+        shell.isFocusable = true
+        shell.contentDescription = name
+        Motion.press(shell, 0.94f)
+        shell.setOnClickListener { Glass.tap(shell); onClick() }
+        return shell
     }
 
-    private fun dockItem(index: Int, icon: Int, name: String): LinearLayout {
-        val item = LinearLayout(this).apply {
+    private fun dockItem(index: Int, icon: Int, name: String): FrameLayout {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            contentDescription = name
-            Motion.press(this, 0.94f)
-            setOnClickListener {
-                Glass.tap(this)
-                if (page != index) showPage(index)
-            }
+            setPadding(dp(14f), 0, dp(14f), 0)
         }
         val glyph = ImageView(this).apply {
             setImageResource(icon)
             setColorFilter(Glass.MUTED)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        item.addView(glyph, LinearLayout.LayoutParams(dp(21f), dp(21f)))
+        content.addView(glyph, LinearLayout.LayoutParams(dp(21f), dp(21f)))
         val text = TextView(this).apply {
-            text = name
+            this.text = name
             textSize = 13f
             typeface = Glass.medium(this@DialerActivity)
             setTextColor(Glass.INK)
@@ -313,44 +318,53 @@ class DialerActivity : Activity() {
             setPadding(dp(8f), 0, 0, 0)
             visibility = View.GONE
         }
-        item.addView(text)
-        dockItems += item
+        content.addView(text)
+        val shell = glassPill(content, selected = false)
+        shell.isClickable = true
+        shell.isFocusable = true
+        shell.contentDescription = name
+        Motion.press(shell, 0.94f)
+        shell.setOnClickListener {
+            Glass.tap(shell)
+            if (page != index) showPage(index)
+        }
+        dockItems += shell
         dockIcons += glyph
         dockLabels += text
-        return item
+        return shell
     }
 
-    /** The page you are on grows into a named pill; the rest fall back to a plain circle. */
+    /** The tab you are on is its own brighter piece of glass with its label; the rest stay quiet. */
     private fun updateDock(index: Int, animate: Boolean = true) {
         if (!::dock.isInitialized) return
-        dockItems.forEachIndexed { i, item ->
+        dockItems.forEachIndexed { i, shell ->
             val on = i == index
-            // The tab you are on is its own brighter drop of glass, raised a touch above the bar;
-            // the rest are quiet circles sitting inside the bar's capsule.
-            item.background = if (on) Glass.liquid(this, 999f, strong = true) else Glass.row(this)
-            val side = dp(if (on) 18f else 13f)
-            item.setPadding(side, 0, side, 0)
+            val layers = shell.tag as? Array<*> ?: return@forEachIndexed
+            val backdrop = layers.getOrNull(0) as? GlassBackdropView
+            val rim = layers.getOrNull(1) as? GlassRimView
+            backdrop?.lift = if (on) 1.08f else 1.02f
+            rim?.lift = if (on) 1f else 0.35f
             dockIcons[i].setColorFilter(if (on) Glass.INK else Glass.MUTED)
             val text = dockLabels[i]
             text.visibility = if (on) View.VISIBLE else View.GONE
-            item.animate().cancel()
+            shell.animate().cancel()
             val raised = if (on) -dp(2f).toFloat() else 0f
             if (!animate) {
                 text.alpha = 1f
-                item.scaleX = 1f
-                item.scaleY = 1f
-                item.translationY = raised
+                shell.scaleX = 1f
+                shell.scaleY = 1f
+                shell.translationY = raised
                 return@forEachIndexed
             }
             if (on) {
                 text.alpha = 0f
                 text.animate().alpha(1f).setDuration(200).start()
-                item.scaleX = 0.94f
-                item.scaleY = 0.94f
-                item.animate().scaleX(1f).scaleY(1f).translationY(raised)
+                shell.scaleX = 0.94f
+                shell.scaleY = 0.94f
+                shell.animate().scaleX(1f).scaleY(1f).translationY(raised)
                     .setDuration(240).setInterpolator(Motion.spring).start()
             } else {
-                item.animate().translationY(0f).setDuration(220).setInterpolator(Motion.out).start()
+                shell.animate().translationY(0f).setDuration(220).setInterpolator(Motion.out).start()
             }
         }
     }
