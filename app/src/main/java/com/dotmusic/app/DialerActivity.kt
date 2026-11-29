@@ -222,7 +222,6 @@ class DialerActivity : Activity() {
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = Glass.liquid(this@DialerActivity)
             setPadding(dp(6f), 0, dp(6f), 0)
         }
         dock.addView(dockItem(PAGE_KEYPAD, R.drawable.ic_dialpad, getString(R.string.tab_keypad)), dockSlot())
@@ -232,9 +231,18 @@ class DialerActivity : Activity() {
         dock.addView(dockLink(R.drawable.ic_settings, getString(R.string.settings_title)) {
             startActivity(Intent(this@DialerActivity, SettingsActivity::class.java))
         }, dockSlot())
+        // The bar is glass: the backdrop is refracted behind it, then a translucent rim keeps the
+        // labels readable. Both layers are Views so no Compose is needed (see LiquidGlassView.kt).
+        val backdrop = GlassBackdropView(this).apply { source = aura }
+        val rim = GlassRimView(this).apply { live = backdrop.live }
+        val shell = FrameLayout(this).apply {
+            addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+            addView(rim, FrameLayout.LayoutParams(-1, -1))
+            addView(dock, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
+        }
         dockHolder = FrameLayout(this).apply {
             setPadding(0, 0, 0, bottomInset + dp(12f))
-            addView(dock, FrameLayout.LayoutParams(-2, dp(52f), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            addView(shell, FrameLayout.LayoutParams(-2, dp(52f), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         root.addView(dockHolder, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         updateDock(PAGE_RECENTS, false)
