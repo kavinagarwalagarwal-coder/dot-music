@@ -165,7 +165,7 @@ object ContactPhotos {
     /** The photo as a small dot disc, for lists and cards. */
     fun avatar(c: Context, key: String, sizePx: Int, mono: Boolean = false): Bitmap? {
         val source = load(c, key) ?: return null
-        val round = facesRound(c)
+        val round = Store.facesRound(c)
         val cacheKey = "avatar|$key|$sizePx|$mono|$round"
         cache.get(cacheKey)?.let { return it }
         val art = DotArt.cover(source, n = 19, size = sizePx, mono = mono, disc = round)
