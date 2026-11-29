@@ -204,7 +204,6 @@ class FakeCallPlanActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setSingleLine(false)
             minLines = 2
-            motionEventSplittingEnabled = false
             background = Glass.panel(this@FakeCallPlanActivity, 14f)
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         }

@@ -1,5 +1,6 @@
 package com.dotmusic.app
 
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
