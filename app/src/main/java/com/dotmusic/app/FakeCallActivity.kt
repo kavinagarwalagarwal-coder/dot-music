@@ -276,7 +276,6 @@ class FakeCallActivity : Activity() {
             }
         }
         record.playing = true
-        record.progress = 0.12f
     }
 
     /** Stops the sound, the buzz and the ticking, whether the call was ended, declined or left. */
@@ -300,7 +299,6 @@ class FakeCallActivity : Activity() {
         activeRow.visibility = View.VISIBLE
         status.text = clock(0L)
         record.subtitle = getString(R.string.in_call).uppercase()
-        record.progress = 0f
         Motion.rise(activeRow, dp(16f).toFloat(), 260)
         handler.post(tick)
         beginSpeaking()

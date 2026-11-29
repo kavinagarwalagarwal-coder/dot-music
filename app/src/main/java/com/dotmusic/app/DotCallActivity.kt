@@ -417,8 +417,6 @@ class DotCallActivity : Activity() {
             loud -> getString(R.string.speaker)
             else -> stateText
         }.uppercase()
-        record.progress = ((seconds / 60f) / 34f).coerceIn(0f, 1f)
-
         // Backgrounds are only rebuilt when the state actually flips, not once a second.
         if (muteOn != muted) {
             muteOn = muted

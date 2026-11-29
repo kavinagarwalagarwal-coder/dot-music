@@ -57,8 +57,6 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         }
     /** The line under the title: the call state and timer. */
     var subtitle: String? = null
-    /** 0..1, the row of dots under the subtitle. */
-    var progress = 0f
     var topReserve = 0f
     var bottomReserve = 0f
 
@@ -474,17 +472,6 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
 
     private fun drawInfo(canvas: Canvas) {
         canvas.drawText((subtitle ?: "").uppercase(), width / 2f, infoY, label)
-        val dots = 34
-        val head = (progress.coerceIn(0f, 1f) * (dots - 1)).roundToInt()
-        val stepX = (barRight - barLeft) / (dots - 1)
-        for (i in 0 until dots) {
-            val xx = barLeft + i * stepX
-            when {
-                i < head -> { dot.color = accent; canvas.drawCircle(xx, barY, dp(2.6f), dot) }
-                i == head -> { dot.color = Color.WHITE; canvas.drawCircle(xx, barY, dp(4.4f) + dp(1.6f) * beatGlow, dot) }
-                else -> { dot.color = Color.argb(46, 255, 255, 255); canvas.drawCircle(xx, barY, dp(2.2f), dot) }
-            }
-        }
     }
 
     // ---------------------------------------------------------------- helpers
