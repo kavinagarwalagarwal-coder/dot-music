@@ -241,8 +241,8 @@ class DialerActivity : Activity() {
         dock.addView(dockLink(R.drawable.ic_settings, getString(R.string.settings_title)) {
             startActivity(Intent(this@DialerActivity, SettingsActivity::class.java))
         }, dockSlot())
-        // The bar is glass: the backdrop is refracted behind it, then a translucent rim keeps the
-        // labels readable. Both layers are Views so no Compose is needed (see LiquidGlassView.kt).
+        // The bar is glass: the backdrop is refracted behind it, and the shader lights the rim
+        // itself, so nothing else is painted on top (see LiquidGlassView.kt).
         val backdrop = GlassBackdropView(this).apply {
             source = aura
             reachDp = 20f
@@ -252,11 +252,14 @@ class DialerActivity : Activity() {
             gain = 1.35f
             softnessDp = 0f
         }
-        val rim = GlassRimView(this).apply { live = backdrop.live }
         val shell = FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-            addView(rim, FrameLayout.LayoutParams(-1, -1))
             addView(dock, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
+            // Before Android 13 there is no shader to refract with, so the bar keeps the plain
+            // capsule it always had instead of losing its surface entirely.
+            if (!backdrop.live) {
+                background = Glass.card(this@DialerActivity, 999f, Color.argb(230, 14, 14, 16))
+            }
         }
         dockHolder = FrameLayout(this).apply {
             setPadding(0, 0, 0, bottomInset + dp(12f))
@@ -333,9 +336,10 @@ class DialerActivity : Activity() {
         if (!::dock.isInitialized) return
         dockItems.forEachIndexed { i, item ->
             val on = i == index
-            // The tab you are on is its own brighter drop of glass, raised a touch above the bar;
-            // the rest are quiet circles sitting inside the bar's capsule.
-            item.background = if (on) Glass.liquid(this, 999f, strong = true) else Glass.row(this)
+            // The tab you are on is its own drop of glass, raised a touch above the bar: a hairline
+            // bubble with nothing painted inside it, so the refraction shows through. The rest are
+            // quiet circles sitting inside the bar's capsule.
+            item.background = if (on) Glass.bubble(this) else Glass.row(this)
             val side = dp(if (on) 18f else 13f)
             item.setPadding(side, 0, side, 0)
             dockIcons[i].setColorFilter(if (on) Glass.INK else Glass.MUTED)

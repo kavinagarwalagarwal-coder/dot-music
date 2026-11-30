@@ -2,9 +2,6 @@ package com.dotmusic.app
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -22,8 +19,8 @@ import kotlin.math.min
  * The shader does the shaping too — its anti-aliased alpha is what cuts the capsule out of the
  * layer, so there is no `clipPath` softening the edge into a sticker.
  *
- * Below Android 13, or when a driver refuses the shader, nothing is refracted and the rim alone
- * draws the capsule the bar had before.
+ * Below Android 13, or when a driver refuses the shader, nothing is refracted and this view hides
+ * itself, leaving the bar to fall back to the plain capsule surface it had before.
  */
 class GlassBackdropView(context: Context) : View(context) {
     /** What sits behind the bar — here, the activity's own backdrop. */
@@ -315,83 +312,5 @@ class GlassBackdropView(context: Context) : View(context) {
                 return fragColor * aaAlpha;
             }
         """.trimIndent()
-    }
-}
-
-/**
- * The readable half of the glass. The shader now lights the rim itself and tints the surface, so
- * this only adds what a shader sampling its own layer cannot: a soft sheen down the top and a
- * hairline outline that keeps the capsule from dissolving into a bright page.
- *
- * [lift] brightens all of it: the tab you are on is a raised bubble, the others sit in the bar.
- * Without refraction it thickens and draws the plain capsule the bar had before.
- */
-class GlassRimView(context: Context) : View(context) {
-    var live = false
-
-    /** Corner radius in dp; zero or less draws a full capsule. */
-    var cornerDp = 0f
-
-    /** 0 for the quiet bar, 1 for the raised bubble of the tab you are on. */
-    var lift = 0f
-
-    private val density = resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.WHITE
-    }
-
-    private var gloss: LinearGradient? = null
-
-    init {
-        isClickable = false
-        isFocusable = false
-    }
-
-    private fun radiusFor(w: Float, h: Float): Float {
-        val corner = if (cornerDp <= 0f) min(w, h) / 2f else cornerDp * density
-        return min(corner, min(w, h) / 2f)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        val height = h.toFloat().coerceAtLeast(1f)
-        gloss = LinearGradient(
-            0f, 0f, 0f, height * 0.72f,
-            intArrayOf(Color.argb(14, 255, 255, 255), Color.argb(4, 255, 255, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
-        )
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val radius = radiusFor(w, h)
-
-        if (live) {
-            // The shader already carries the wash and the lit rim; only the top sheen is ours.
-            gloss?.let {
-                sheen.shader = it
-                canvas.drawRoundRect(0f, 0f, w, h, radius, radius, sheen)
-                sheen.shader = null
-            }
-            edge.strokeWidth = density
-            edge.alpha = (56 + 34f * lift).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(density * 0.5f, density * 0.5f, w - density * 0.5f, h - density * 0.5f, radius, radius, edge)
-        } else {
-            fill.color = Color.argb((190 + 24f * lift).toInt(), 14, 14, 16)
-            canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fill)
-            gloss?.let {
-                sheen.shader = it
-                canvas.drawRoundRect(0f, 0f, w, h, radius, radius, sheen)
-                sheen.shader = null
-            }
-            edge.strokeWidth = density
-            edge.alpha = 38
-            canvas.drawRoundRect(density * 0.5f, density * 0.5f, w - density * 0.5f, h - density * 0.5f, radius, radius, edge)
-        }
     }
 }
