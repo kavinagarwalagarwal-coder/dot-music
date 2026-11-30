@@ -24,6 +24,14 @@ class DotInCallService : InCallService() {
         }
     }
 
+    override fun onDestroy() {
+        // Telecom has let go of us, so no call here is live any more: never leave the microphone open.
+        if (CallRecorder.active) CallRecorderService.stop(this)
+        currentCall = null
+        service = null
+        super.onDestroy()
+    }
+
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         calls += call

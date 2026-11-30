@@ -10,6 +10,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.sqrt
 
 /**
  * Records a call to a file on this phone.
@@ -36,6 +37,17 @@ object CallRecorder {
     @Volatile
     var twoSided = false
         private set
+
+    /**
+     * Loudness of the audio actually going into the file, 0..1, on the main thread. This is the
+     * call's own stream rather than the media output mix — which carries the ringtone but never the
+     * voices — so it is what the call screen's equaliser follows.
+     */
+    @Volatile
+    var onLevel: ((Float) -> Unit)? = null
+
+    @Volatile
+    private var metering = false
 
     fun dir(c: Context): File = File(c.filesDir, "recordings").apply { mkdirs() }
 
@@ -65,6 +77,7 @@ object CallRecorder {
         cancelled = false
         Thread {
             val file = open(app)
+            if (file != null) startMeter()
             main.post {
                 if (file == null) active = false
                 done(file)
@@ -109,12 +122,35 @@ object CallRecorder {
     }
 
     /**
+     * Reads the recorder's peak amplitude on a worker thread while the file is being written. The
+     * peak is the loudness of the source being recorded, so a quiet line stays quiet on screen and
+     * the other person's voice moves the record.
+     */
+    private fun startMeter() {
+        if (metering) return
+        metering = true
+        Thread {
+            var peak = 0f
+            while (metering) {
+                val amp = synchronized(lock) { recorder }?.let { r ->
+                    runCatching { r.maxAmplitude }.getOrDefault(0)
+                } ?: 0
+                val level = sqrt((amp / 32767f).coerceIn(0f, 1f))
+                peak = if (level > peak) level else peak * 0.84f
+                main.post { if (metering) onLevel?.invoke(peak) }
+                runCatching { Thread.sleep(60L) }
+            }
+        }.start()
+    }
+
+    /**
      * Closes the file on a worker thread and reports it, or null when nothing usable was written.
      * A call the platform silenced still leaves a header on disk; that is not a recording, so the
      * file is only kept when Android can read a real duration out of it.
      */
     fun stop(c: Context, done: (File?) -> Unit) {
         cancelled = true
+        metering = false
         val (r, file) = synchronized(lock) {
             val held = recorder to target
             recorder = null

@@ -48,7 +48,7 @@ class DotCallActivity : Activity() {
     private var padOpen = false
     private var recordOn: Boolean? = null
     private var beat: RingBeat? = null
-    private var beatLive = false
+    private var beatRinging = false
     private var tts: TextToSpeech? = null
     private var announced = ""
 
@@ -441,23 +441,19 @@ class DotCallActivity : Activity() {
         activeRow.visibility = if (incoming) View.GONE else View.VISIBLE
         end.visibility = if (incoming) View.GONE else View.VISIBLE
 
-        // While the phone rings the grid rides the ringtone; on a live line the record's ring and
-        // ripples follow the call's audio itself. Both come from the same listener.
-        val lineLive = incoming || active || callState == Call.STATE_DIALING ||
-            callState == Call.STATE_CONNECTING
-        if (lineLive != beatLive) {
-            beatLive = lineLive
+        // A ringtone is in the phone's output mix, so while it rings the grid and the ring ride the
+        // visualizer. Call voices are not in that mix at all — the platform keeps them on the call
+        // path — so on a live line the ring follows the recorder's own meter (see hearLevel), and the
+        // record's steady pulse carries it when nothing is being recorded.
+        if (incoming != beatRinging) {
+            beatRinging = incoming
             beat?.stop()
             beat = null
-            record.quiet()
-            if (lineLive) {
-                beat = if (incoming) {
-                    RingBeat(aura.matrix, ::hear, steady = { record.beat() }).also { it.start(this) }
-                } else {
-                    RingBeat(null, ::hear).also { it.start(this) }
-                }
+            if (incoming) {
+                beat = RingBeat(aura.matrix, ::hear, steady = { record.beat() }).also { it.start(this) }
             }
         }
+        if (!CallRecorder.active && !beatRinging) record.quiet()
 
         // A recording belongs to the call: when the call ends, so does the file. It stays with the
         // call through dialing, connecting and hold, and only stops once there is no line left.
@@ -474,6 +470,11 @@ class DotCallActivity : Activity() {
     /** The call's own audio, handed to the record so its ring follows the voices. */
     private fun hear(level: Float, bands: FloatArray) {
         if (::record.isInitialized) record.hear(level, bands)
+    }
+
+    /** The recorder's meter: the loudness of the call audio that is actually being written. */
+    private fun hearLevel(level: Float) {
+        if (::record.isInitialized) record.hear(level)
     }
 
     private fun paintRecord(on: Boolean) {
@@ -571,15 +572,17 @@ class DotCallActivity : Activity() {
             @Suppress("DEPRECATION")
             registerReceiver(changes, filter)
         }
+        CallRecorder.onLevel = ::hearLevel
         handler.post(tick)
     }
 
     override fun onStop() {
         handler.removeCallbacks(tick)
+        CallRecorder.onLevel = null
         runCatching { unregisterReceiver(changes) }
         beat?.stop()
         beat = null
-        beatLive = false
+        beatRinging = false
         super.onStop()
     }
 

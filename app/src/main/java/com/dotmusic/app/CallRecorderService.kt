@@ -9,7 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.telecom.Call
 
 /**
  * Keeps a call recording alive while the screen is off.
@@ -21,6 +24,27 @@ import android.os.IBinder
  * in-call service only start and stop it.
  */
 class CallRecorderService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+
+    /**
+     * The recording belongs to a call, so this asks every couple of seconds whether one is still
+     * there. If the call screen is gone and telecom has let go of the call, the microphone is closed
+     * and the file saved instead of listening to an empty line.
+     */
+    private var missing = 0
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!CallRecorder.active) return
+            missing = if (liveCall()) 0 else missing + 1
+            // Two misses in a row: telecom rebinding the call gives one, a finished call gives both.
+            if (missing >= MISSES_BEFORE_STOP) {
+                stopRecording()
+                return
+            }
+            handler.postDelayed(this, WATCHDOG_MS)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -47,6 +71,7 @@ class CallRecorderService : Service() {
         if (!foreground(getString(R.string.recording_started))) return
         if (CallRecorder.active) {
             updateNote(if (CallRecorder.twoSided) getString(R.string.recording_both_sides) else getString(R.string.recording_mic_only))
+            watch()
             return
         }
         CallRecorder.start(this) { file ->
@@ -56,6 +81,7 @@ class CallRecorderService : Service() {
             } else {
                 updateNote(if (CallRecorder.twoSided) getString(R.string.recording_both_sides) else getString(R.string.recording_mic_only))
                 broadcast(running = true, saved = false, both = CallRecorder.twoSided)
+                watch()
             }
         }
     }
@@ -109,7 +135,22 @@ class CallRecorderService : Service() {
             .build()
     }
 
+    /** (Re)starts the no-call check, giving a fresh recording a moment to get going. */
+    private fun watch() {
+        handler.removeCallbacks(watchdog)
+        missing = 0
+        handler.postDelayed(watchdog, WATCHDOG_MS)
+    }
+
+    /** A call telecom still knows about, held by the in-call service we own. */
+    private fun liveCall(): Boolean {
+        val call = DotInCallService.currentCall ?: return false
+        if (DotInCallService.service == null) return false
+        return call.state != Call.STATE_DISCONNECTED && call.state != Call.STATE_DISCONNECTING
+    }
+
     private fun close() {
+        handler.removeCallbacks(watchdog)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -124,6 +165,7 @@ class CallRecorderService : Service() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(watchdog)
         if (CallRecorder.active) {
             CallRecorder.stop(this) { file -> broadcast(running = false, saved = file != null, both = false) }
         }
@@ -140,6 +182,12 @@ class CallRecorderService : Service() {
         private const val ACTION_STOP = "com.dotmusic.app.STOP_RECORDING"
         private const val CHANNEL_ID = "dot_recording"
         private const val NOTIFICATION_ID = 411
+
+        /** How often a running recording asks whether its call is still there. */
+        private const val WATCHDOG_MS = 2000L
+
+        /** Consecutive checks without a live call before the microphone is let go. */
+        private const val MISSES_BEFORE_STOP = 2
 
         /** Starts the recording service. The call screen checks the microphone permission first. */
         fun start(c: Context) {

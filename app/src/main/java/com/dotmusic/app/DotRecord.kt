@@ -66,6 +66,22 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         invalidate()
     }
 
+    /**
+     * The line's own loudness, straight from the recorder's meter. A single meter cannot split the
+     * spectrum, so the bands are spread around the measured level: still while the line is quiet,
+     * moving all round the ring while someone is talking.
+     */
+    fun hear(level: Float) {
+        liveLevel = level.coerceIn(0f, 1f)
+        val phase = t * 2.4f
+        for (b in 0 until bands) {
+            val a = b * 2f * PI.toFloat() / bands
+            val shape = 0.5f + 0.34f * sin(phase + a * 3f) + 0.16f * sin(phase * 1.6f - a * 5f)
+            liveBands[b] = (liveLevel * (0.45f + 0.55f * shape.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+        }
+        invalidate()
+    }
+
     /** Nothing to listen to any more: back to the steady pulse. */
     fun quiet() {
         liveLevel = -1f
