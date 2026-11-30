@@ -245,11 +245,12 @@ class DialerActivity : Activity() {
         // labels readable. Both layers are Views so no Compose is needed (see LiquidGlassView.kt).
         val backdrop = GlassBackdropView(this).apply {
             source = aura
-            reachDp = 18f
-            bendDp = 14f
-            rimDp = 2.5f
-            dispersion = 0.06f
-            softnessDp = 8f
+            reachDp = 20f
+            bendDp = 22f
+            rimDp = 2f
+            dispersion = 0.09f
+            gain = 1.35f
+            softnessDp = 0f
         }
         val rim = GlassRimView(this).apply { live = backdrop.live }
         val shell = FrameLayout(this).apply {

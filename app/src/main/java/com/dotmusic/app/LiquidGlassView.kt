@@ -33,28 +33,39 @@ class GlassBackdropView(context: Context) : View(context) {
     var cornerDp = 0f
 
     /** How far in from the edge the glass bends what is behind it, in dp. */
-    var reachDp = 18f
+    var reachDp = 20f
 
     /** How far that bend pushes the page, in dp. */
-    var bendDp = 14f
+    var bendDp = 22f
 
     /** How wide the lit rim runs, in dp. */
-    var rimDp = 2.5f
+    var rimDp = 2f
 
-    /** Chromatic split at the rim: 0 is plastic, ~0.05 is a drop of glass. */
-    var dispersion = 0.05f
+    /** Chromatic split at the rim: 0 is plastic, ~0.09 is a drop of glass. */
+    var dispersion = 0.09f
+
+    /**
+     * Light gathered by the lens. The page behind the bar is near-black, so without a little of
+     * this the glass shows nothing but its own rim. This multiplies what is actually there — it
+     * does not paint anything in, so an empty page still reads as empty glass.
+     */
+    var gain = 1.35f
 
     /** Colour of what sits behind the glass: a touch richer than the page. */
-    var saturation = 1.1f
+    var saturation = 1.2f
 
     /** Contrast of what sits behind the glass. */
-    var contrast = 1.02f
+    var contrast = 1f
 
-    /** Wash over the refracted page, premultiplied ARGB. */
-    var tint = 0x1Affffff
+    /** A wash over the refracted page, ARGB. Keep it nearly clear or the glass turns to fog. */
+    var tint = 0x06ffffff
 
-    /** The frost inside the glass, in dp. */
-    var softnessDp = 8f
+    /**
+     * Frost inside the glass, in dp. Zero keeps the dot grid behind the bar sharp enough to see it
+     * bend; anything past a dp or two smears the grid into flat grey and the glass stops looking
+     * like it is refracting anything.
+     */
+    var softnessDp = 0f
 
     private val density = resources.displayMetrics.density
 
@@ -119,7 +130,7 @@ class GlassBackdropView(context: Context) : View(context) {
             glass.attach(
                 this, w, h,
                 radiusFor(w.toFloat(), h.toFloat()),
-                reachDp, bendDp, rimDp, dispersion, saturation, contrast, tint, softnessDp, density
+                reachDp, bendDp, rimDp, dispersion, gain, saturation, contrast, tint, softnessDp, density
             )
         }.onFailure {
             setRenderEffect(null)
@@ -163,6 +174,7 @@ class GlassBackdropView(context: Context) : View(context) {
             bendDp: Float,
             rimDp: Float,
             dispersion: Float,
+            gain: Float,
             saturation: Float,
             contrast: Float,
             tint: Int,
@@ -177,6 +189,7 @@ class GlassBackdropView(context: Context) : View(context) {
             shader.setFloatUniform("curve", bendDp * density / unit)
             shader.setFloatUniform("edge", rimDp * density / unit)
             shader.setColorUniform("tint", tint)
+            shader.setFloatUniform("gain", gain)
             shader.setFloatUniform("saturation", saturation)
             shader.setFloatUniform("dispersion", dispersion)
             shader.setFloatUniform("contrast", contrast)
@@ -206,6 +219,7 @@ class GlassBackdropView(context: Context) : View(context) {
             uniform float curve;
             uniform float edge;
             layout(color) uniform half4 tint;
+            uniform float gain;
             uniform float saturation;
             uniform float dispersion;
             uniform float contrast;
@@ -232,6 +246,8 @@ class GlassBackdropView(context: Context) : View(context) {
             }
 
             half3 applyColorAdjustments(half3 color) {
+                // Gather the light that is actually behind the glass, before grading it.
+                color = color * gain;
                 float lum = dot(color, half3(0.2126, 0.7152, 0.0722));
                 color = saturate(mix(half3(lum), color, saturation));
                 return saturate((color - 0.5) * contrast + 0.5);
@@ -344,7 +360,7 @@ class GlassRimView(context: Context) : View(context) {
         val height = h.toFloat().coerceAtLeast(1f)
         gloss = LinearGradient(
             0f, 0f, 0f, height * 0.72f,
-            intArrayOf(Color.argb(38, 255, 255, 255), Color.argb(9, 255, 255, 255), Color.TRANSPARENT),
+            intArrayOf(Color.argb(14, 255, 255, 255), Color.argb(4, 255, 255, 255), Color.TRANSPARENT),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
     }
