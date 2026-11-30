@@ -191,7 +191,8 @@ class DotCallActivity : Activity() {
         val bottom = FrameLayout(this)
         bottom.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         bottom.addView(keypad, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(10f), 0, dp(10f), 0)
+            // The keypad is the same width as the control panel above it.
+            setMargins(dp(12f), 0, dp(12f), 0)
         })
         root.addView(bottom, FrameLayout.LayoutParams(-1, -1))
 
@@ -215,6 +216,8 @@ class DotCallActivity : Activity() {
                 setMargins(dp(12f), 0, dp(12f), bottomInset + dp(12f))
             }
             (keypad.layoutParams as FrameLayout.LayoutParams).bottomMargin = bottomInset + dp(12f)
+            (keypad.layoutParams as FrameLayout.LayoutParams).leftMargin = dp(12f)
+            (keypad.layoutParams as FrameLayout.LayoutParams).rightMargin = dp(12f)
             topBar.requestLayout()
             panel.requestLayout()
             keypad.requestLayout()

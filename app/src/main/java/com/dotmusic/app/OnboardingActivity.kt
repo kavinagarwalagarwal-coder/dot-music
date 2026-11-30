@@ -61,7 +61,8 @@ class OnboardingActivity : Activity() {
             val top = maxOf(insets.systemWindowInsetTop, cutout)
             @Suppress("DEPRECATION")
             val bottom = insets.systemWindowInsetBottom
-            column.setPadding(dp(22f), top + dp(14f), dp(22f), bottom + dp(16f))
+            // The app's one gutter, edge to edge of every screen.
+            column.setPadding(dp(18f), top + dp(14f), dp(18f), bottom + dp(16f))
             insets
         }
 

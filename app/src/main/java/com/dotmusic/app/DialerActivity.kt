@@ -198,7 +198,7 @@ class DialerActivity : Activity() {
         pages.addView(recentsPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(contactsPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(starsPage, FrameLayout.LayoutParams(-1, -1))
-        content.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10f) })
+        content.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
         buildDock()
         clearDock()
         return root
@@ -211,7 +211,8 @@ class DialerActivity : Activity() {
      */
     private fun clearDock() {
         if (!::keypadPage.isInitialized) return
-        val gap = bottomInset + dp(66f)
+        // The dock floats over the page, so the lists stop clear of it instead of running under it.
+        val gap = bottomInset + dp(76f)
         keypadPage.setPadding(0, 0, 0, gap)
         recentsPage.setPadding(0, 0, 0, gap)
         contactsPage.setPadding(0, 0, 0, gap)
@@ -390,16 +391,20 @@ class DialerActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Glass.ON_RED)
             background = Glass.fill(this@DialerActivity, Glass.RED, 999f)
+            minWidth = dp(22f)
+            setPadding(dp(5f), 0, dp(5f), 0)
             isClickable = true
             isFocusable = true
             contentDescription = getString(R.string.missed_title)
             Motion.press(this, 0.88f)
             setOnClickListener { Glass.tap(this); missedAction() }
         }
-        right.addView(badge, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply {
+        // A count grows sideways instead of being squeezed into a fixed circle, and the container
+        // wraps it — a zero-width slot used to clip the badge out of the header entirely.
+        right.addView(badge, LinearLayout.LayoutParams(-2, dp(22f)).apply {
             setMargins(dp(6f), 0, 0, dp(10f))
         })
-        row.addView(right, LinearLayout.LayoutParams(0, -2).apply { gravity = Gravity.BOTTOM })
+        row.addView(right, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.BOTTOM })
         return row
     }
 
@@ -506,11 +511,14 @@ class DialerActivity : Activity() {
             gravity = Gravity.CENTER
             background = Glass.card(this@DialerActivity, 16f)
             isClickable = true
-            setOnClickListener { requestDialerRole() }
+            isFocusable = true
+            contentDescription = getString(R.string.make_default)
+            Motion.press(this, 0.97f)
+            setOnClickListener { Glass.tap(this); requestDialerRole() }
             setPadding(dp(12f), 0, dp(12f), 0)
         }
         defaultBanner.addView(Glass.section(this, getString(R.string.make_default), Glass.RED))
-        page.addView(defaultBanner, LinearLayout.LayoutParams(-1, dp(40f)).apply { topMargin = dp(10f) })
+        page.addView(defaultBanner, LinearLayout.LayoutParams(-1, dp(40f)).apply { topMargin = dp(12f) })
 
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -549,10 +557,11 @@ class DialerActivity : Activity() {
             isClickable = true
             isFocusable = true
             contentDescription = getString(R.string.call)
+            Motion.press(this, 0.97f)
             setOnClickListener { Glass.tap(this); dial(number.toString()) }
         }
         sheet.addView(callButton, LinearLayout.LayoutParams(-1, dp(54f)).apply { topMargin = dp(8f) })
-        page.addView(sheet, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10f) })
+        page.addView(sheet, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
         return page
     }
 
@@ -815,7 +824,7 @@ class DialerActivity : Activity() {
         }
         contactsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(contactsList, FrameLayout.LayoutParams(-1, -2))
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10f) })
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
         return page
     }
 
@@ -1189,7 +1198,8 @@ class DialerActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20f), 0, dp(18f), dp(4f))
+            // Same gutter as every other screen, so the card's title starts on the page's own line.
+            setPadding(dp(18f), 0, dp(18f), dp(4f))
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(Glass.text(this, "DOT", 9f, Glass.RED, dot = true, spacing = 0.22f).apply {
@@ -1417,6 +1427,7 @@ class DialerActivity : Activity() {
             else Glass.panel(this@DialerActivity, 26f)
             isClickable = true
             isFocusable = true
+            Motion.press(this, 0.97f)
             setOnClickListener { Glass.tap(this); action() }
         }
 
