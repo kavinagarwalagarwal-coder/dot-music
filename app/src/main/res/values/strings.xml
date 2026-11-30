@@ -217,6 +217,7 @@
     <string name="update_allow">One permission</string>
     <string name="update_allow_note">Android needs your permission before Dot Phone can install its own updates. Turn on Allow from this source for Dot Phone, come back and check again.</string>
     <string name="update_install_failed">The install did not finish: %1$s</string>
+    <string name="update_install_no_screen">Android did not open its install screen. Bring Dot Phone back to the front and try again.</string>
     <string name="open_settings">Open settings</string>
 
     <!-- Missed calls -->

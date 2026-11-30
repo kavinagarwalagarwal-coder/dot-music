@@ -624,7 +624,17 @@ class SettingsActivity : Activity() {
                     return@runOnUiThread
                 }
                 if (Updates.canInstall(this)) {
-                    Updates.install(this, apk)
+                    // Copying the APK into the installer's session belongs off the main thread.
+                    Updates.background {
+                        val failed = runCatching { Updates.install(this, apk) }.exceptionOrNull()
+                        if (failed != null) runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                getString(R.string.update_install_failed, failed.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 } else {
                     AlertDialog.Builder(this)
                         .setTitle(R.string.update_allow)

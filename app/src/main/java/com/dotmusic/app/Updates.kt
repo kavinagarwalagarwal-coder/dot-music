@@ -67,19 +67,25 @@ object Updates {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(c.packageName)
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("dot-music.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("dot-music.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val result = PendingIntent.getBroadcast(
+                    c, id,
+                    Intent(c, InstallResultReceiver::class.java).setAction(ACTION_INSTALLED),
+                    flags
+                )
+                session.commit(result.intentSender)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val result = PendingIntent.getBroadcast(
-                c, id,
-                Intent(c, InstallResultReceiver::class.java).setAction(ACTION_INSTALLED),
-                flags
-            )
-            session.commit(result.intentSender)
+        } catch (e: Exception) {
+            // A session that never reached the installer would otherwise sit there until the app dies.
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 }
@@ -88,6 +94,26 @@ object Updates {
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+
+        // The installer does not always draw its own confirmation: it replies with -1
+        // (STATUS_PENDING_USER_ACTION) and an EXTRA_INTENT the app must open — either the install
+        // prompt or the "allow installs from this source" screen. Dropping that intent is what
+        // showed "did not install: status -1" and left the update stuck at the confirmation step.
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+            } else {
+                intent.getParcelableExtra(Intent.EXTRA_INTENT)
+            }
+            if (confirm != null) {
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(confirm) }.isSuccess) return
+            }
+            Toast.makeText(context, R.string.update_install_no_screen, Toast.LENGTH_LONG).show()
+            return
+        }
+
         if (status == PackageInstaller.STATUS_SUCCESS) return
         val reason = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
         Toast.makeText(
