@@ -3,8 +3,10 @@ package com.dotmusic.app
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.Ringtone
+import android.net.Uri
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
@@ -48,6 +50,9 @@ class FakeCallActivity : Activity() {
     private var answered = false
     private var startedAt = 0L
     private var bottomInset = 0
+    private var lookedUp = ""
+    private var callName: String? = null
+    private var callArt: Bitmap? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -93,6 +98,7 @@ class FakeCallActivity : Activity() {
         }
         setContentView(buildUi())
         FakeAlarm.dismiss(this)
+        lookUp(caller)
         waitLeft = ((intent?.getLongExtra(EXTRA_DELAY, 0L) ?: 0L) / 1000L).toInt().coerceAtLeast(0)
         if (waitLeft > 0) startWaiting() else startRinging()
     }
@@ -355,6 +361,37 @@ class FakeCallActivity : Activity() {
         }
         tts = null
         ttsReady = false
+    }
+
+    /** A saved number rings with the contact's name and photo, the way a real call would. */
+    private fun lookUp(handle: String) {
+        if (handle.isBlank() || lookedUp == handle) return
+        lookedUp = handle
+        if (handle.filter { it.isDigit() }.length < 3) return
+        val key = Store.key(handle)
+        ContactPhotos.load(this, key)?.let { bmp ->
+            callArt = bmp
+            runOnUiThread { if (!isFinishing) record.setArt(bmp, animate = true) }
+        }
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        Thread {
+            val person = Contacts.personFor(this, handle)
+            val picture = person?.photoUri?.takeIf { it.isNotBlank() }
+                ?.let { ContactPhotos.decode(this, Uri.parse(it)) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (person != null) {
+                    callName = person.name
+                    record.setTitle(person.name)
+                }
+                if (callArt == null && picture != null) {
+                    callArt = picture
+                    record.setArt(picture, animate = true)
+                }
+            }
+        }.start()
     }
 
     private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)

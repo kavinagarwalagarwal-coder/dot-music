@@ -47,9 +47,11 @@ object FakeAlarm {
             context, REQ_SCREEN, screen,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // A saved number rings under the contact's name, the way a real call would.
+        val displayName = runCatching { Contacts.nameFor(context, caller) }.getOrNull()?.takeIf { it.isNotBlank() } ?: caller
         val notification = Notification.Builder(context, CHANNEL).apply {
             setSmallIcon(R.drawable.ic_launcher_foreground)
-            setContentTitle(context.getString(R.string.fake_incoming, caller))
+            setContentTitle(context.getString(R.string.fake_incoming, displayName))
             setContentText(
                 if (reminder.isBlank()) context.getString(R.string.simulated_call) else reminder
             )

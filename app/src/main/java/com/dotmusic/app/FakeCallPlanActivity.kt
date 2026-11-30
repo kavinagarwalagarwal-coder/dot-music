@@ -136,7 +136,8 @@ class FakeCallPlanActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
 
         val card = Glass.group(this, 20f)
-        card.addView(plainRow(getString(R.string.practice_who), caller))
+        card.addView(plainRow(getString(R.string.practice_who),
+            runCatching { Contacts.nameFor(this, caller) }.getOrNull()?.takeIf { it.isNotBlank() } ?: caller))
         card.addView(Glass.divider(this, dp(14f)))
         card.addView(tappableRow(getString(R.string.practice_when), clock(), { openTime() }) { timeValue = it })
         card.addView(Glass.divider(this, dp(14f)))
