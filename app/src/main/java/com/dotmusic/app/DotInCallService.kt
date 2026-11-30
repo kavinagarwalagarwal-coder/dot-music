@@ -45,6 +45,8 @@ class DotInCallService : InCallService() {
             service = null
             muted = false
             speaker = false
+            // The call is over, so the recording has nothing left to hold: close and save it.
+            if (CallRecorder.active) CallRecorderService.stop(this)
             MissedCalls.onCallEnded(this)
         } else currentCall?.let(::showCallNotification)
         broadcastCallChanged()

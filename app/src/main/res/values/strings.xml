@@ -109,6 +109,10 @@
     <string name="recording_started">Recording this call</string>
     <string name="recording_saved">Recording saved to Settings</string>
     <string name="recording_failed">Could not record this call on this phone</string>
+    <string name="recording_failed_call">Nothing was recorded. This phone does not let apps capture calls.</string>
+    <string name="recording_saved_mic">Saved in Settings — Android only let Dot record your microphone</string>
+    <string name="recording_mic_only">Recording this call from the microphone</string>
+    <string name="recording_both_sides">Recording both sides of this call</string>
     <string name="call_recordings">Call recordings</string>
     <string name="recordings_count">%1$d saved</string>
     <string name="no_recordings">No recordings yet</string>

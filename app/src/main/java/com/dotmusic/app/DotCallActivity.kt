@@ -48,6 +48,7 @@ class DotCallActivity : Activity() {
     private var padOpen = false
     private var recordOn: Boolean? = null
     private var beat: RingBeat? = null
+    private var beatLive = false
     private var tts: TextToSpeech? = null
     private var announced = ""
 
@@ -69,7 +70,12 @@ class DotCallActivity : Activity() {
         }
     }
     private val changes = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) = updateCall()
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                CallRecorderService.ACTION_STATE -> onRecording(intent)
+                else -> updateCall()
+            }
+        }
     }
 
     private fun dp(v: Float) = Glass.px(this, v)
@@ -309,23 +315,23 @@ class DotCallActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_RECORD)
             return
         }
-        if (CallRecorder.active) {
-            val saved = CallRecorder.stop(this)
-            Toast.makeText(
-                this,
-                if (saved != null) R.string.recording_saved else R.string.recording_failed,
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            val started = CallRecorder.start(this)
-            Toast.makeText(
-                this,
-                if (started) R.string.recording_started else R.string.recording_failed,
-                Toast.LENGTH_SHORT
-            ).show()
+        if (CallRecorder.active) CallRecorderService.stop(this) else CallRecorderService.start(this)
+    }
+
+    /** The recorder answers with what actually happened, so the button never lies. */
+    private fun onRecording(intent: Intent) {
+        if (isFinishing) return
+        val running = intent.getBooleanExtra(CallRecorderService.EXTRA_RUNNING, false)
+        val saved = intent.getBooleanExtra(CallRecorderService.EXTRA_SAVED, false)
+        val both = intent.getBooleanExtra(CallRecorderService.EXTRA_TWO_SIDED, false)
+        recordOn = running
+        paintRecord(running)
+        val message = when {
+            running -> R.string.recording_started
+            saved -> if (both) R.string.recording_saved else R.string.recording_saved_mic
+            else -> R.string.recording_failed_call
         }
-        recordOn = null
-        updateCall()
+        Toast.makeText(this, message, if (running) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
     }
 
     private fun tone(key: View, digit: Char) {
@@ -435,21 +441,39 @@ class DotCallActivity : Activity() {
         activeRow.visibility = if (incoming) View.GONE else View.VISIBLE
         end.visibility = if (incoming) View.GONE else View.VISIBLE
 
-        // The dot grid rides the ringtone while the phone rings, then settles.
-        if (incoming) {
-            if (beat == null) beat = RingBeat(aura.matrix).also { it.start(this) }
-        } else if (beat != null) {
+        // While the phone rings the grid rides the ringtone; on a live line the record's ring and
+        // ripples follow the call's audio itself. Both come from the same listener.
+        val lineLive = incoming || active || callState == Call.STATE_DIALING ||
+            callState == Call.STATE_CONNECTING
+        if (lineLive != beatLive) {
+            beatLive = lineLive
             beat?.stop()
             beat = null
+            record.quiet()
+            if (lineLive) {
+                beat = if (incoming) {
+                    RingBeat(aura.matrix, ::hear, steady = { record.beat() }).also { it.start(this) }
+                } else {
+                    RingBeat(null, ::hear).also { it.start(this) }
+                }
+            }
         }
 
-        // A recording belongs to the call: when the call ends, so does the file.
-        val rec = CallRecorder.active && (active || held || callState == Call.STATE_DIALING)
-        if (CallRecorder.active && !rec) CallRecorder.stop(this)
+        // A recording belongs to the call: when the call ends, so does the file. It stays with the
+        // call through dialing, connecting and hold, and only stops once there is no line left.
+        val canRecord = active || held || callState == Call.STATE_DIALING ||
+            callState == Call.STATE_CONNECTING
+        val rec = CallRecorder.active && canRecord
+        if (CallRecorder.active && !canRecord) CallRecorderService.stop(this)
         if (rec != recordOn) {
             recordOn = rec
             paintRecord(rec)
         }
+    }
+
+    /** The call's own audio, handed to the record so its ring follows the voices. */
+    private fun hear(level: Float, bands: FloatArray) {
+        if (::record.isInitialized) record.hear(level, bands)
     }
 
     private fun paintRecord(on: Boolean) {
@@ -526,7 +550,10 @@ class DotCallActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Glass.tapListener = { view -> if (::aura.isInitialized) aura.matrix.rippleFrom(view) }
+        Glass.tapListener = { view ->
+            if (::aura.isInitialized) aura.matrix.rippleFrom(view)
+            if (::record.isInitialized) record.beat()
+        }
     }
 
     override fun onPause() {
@@ -537,6 +564,7 @@ class DotCallActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter(DotInCallService.ACTION_CALL_CHANGED)
+        filter.addAction(CallRecorderService.ACTION_STATE)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(changes, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -551,6 +579,7 @@ class DotCallActivity : Activity() {
         runCatching { unregisterReceiver(changes) }
         beat?.stop()
         beat = null
+        beatLive = false
         super.onStop()
     }
 
@@ -562,7 +591,7 @@ class DotCallActivity : Activity() {
             runCatching { engine.shutdown() }
         }
         tts = null
-        if (CallRecorder.active) CallRecorder.stop(this)
+        // The recording lives in its foreground service, so leaving this screen does not end it.
         super.onDestroy()
     }
 

@@ -55,6 +55,29 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
             glowColor = 0
             invalidate()
         }
+    /**
+     * The call's own audio: 0..1 loudness and one level per equaliser band. The ring and the ripples
+     * follow it while the line is live, so the record moves with the voices rather than a metronome.
+     */
+    fun hear(level: Float, bandLevels: FloatArray) {
+        liveLevel = level
+        val n = minOf(bandLevels.size, liveBands.size)
+        for (b in 0 until n) liveBands[b] = bandLevels[b]
+        invalidate()
+    }
+
+    /** Nothing to listen to any more: back to the steady pulse. */
+    fun quiet() {
+        liveLevel = -1f
+        invalidate()
+    }
+
+    /** A ring out from the middle, for a tap on the controls. */
+    fun beat(strength: Float = 0.8f) {
+        if (!playing) return
+        ripple(cx, cy, strength.coerceIn(0.2f, 1f))
+    }
+
     /** The line under the title: the call state and timer. */
     var subtitle: String? = null
     var topReserve = 0f
@@ -95,6 +118,12 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
 
     private val bands = 48
     private val ring = FloatArray(bands)
+
+    // Live audio from the line: -1 loudness means nothing is being listened to and the ring falls
+    // back to its own steady pulse.
+    private val liveBands = FloatArray(bands)
+    private var liveLevel = -1f
+    private var liveLast = 0f
 
     // ---------------------------------------------------------------- ripples
 
@@ -315,19 +344,35 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         beatGlow = max(beatGlow, strength)
     }
 
-    /** A steady 116 bpm pulse: a call has no audio spectrum to follow, and shouldn't have one. */
+    /**
+     * The ring follows the call's audio when there is some, and a steady 116 bpm pulse when there
+     * isn't. Both fade through the same spring, so the record never jumps between the two.
+     */
     private fun listen(dt: Float) {
-        val period = 60f / 116f
-        if (playing && t - lastBeat > period) {
-            lastBeat = t
-            val bar = ((t / period).roundToInt() % 4) == 0
-            ripple(cx, cy, if (bar) 1f else 0.55f)
-        }
-        for (b in 0 until bands) {
-            val a = b * 2f * PI.toFloat() / bands
-            val v = if (!playing) 0.04f else (0.30f + 0.20f * sin(t * 2.3f + a * 3f) +
-                0.16f * sin(t * 3.7f - a * 5f) + 0.24f * exp(-((t - lastBeat) * 6f))).coerceIn(0f, 1f)
-            ring[b] += (v - ring[b]) * min(1f, dt * 10f)
+        if (liveLevel >= 0f) {
+            for (b in 0 until bands) {
+                val v = if (playing) (0.10f + liveBands[b] * 0.95f).coerceIn(0f, 1f) else 0.04f
+                ring[b] += (v - ring[b]) * min(1f, dt * 12f)
+            }
+            if (playing && liveLevel > 0.14f && liveLevel > liveLast * 1.45f && t - lastBeat > 0.14f) {
+                lastBeat = t
+                ripple(cx, cy, (0.35f + liveLevel * 1.5f).coerceIn(0.35f, 1f))
+            }
+            liveLast = liveLevel
+        } else {
+            val period = 60f / 116f
+            if (playing && t - lastBeat > period) {
+                lastBeat = t
+                val bar = ((t / period).roundToInt() % 4) == 0
+                ripple(cx, cy, if (bar) 1f else 0.55f)
+            }
+            for (b in 0 until bands) {
+                val a = b * 2f * PI.toFloat() / bands
+                val v = if (!playing) 0.04f else (0.30f + 0.20f * sin(t * 2.3f + a * 3f) +
+                    0.16f * sin(t * 3.7f - a * 5f) + 0.24f * exp(-((t - lastBeat) * 6f))).coerceIn(0f, 1f)
+                ring[b] += (v - ring[b]) * min(1f, dt * 10f)
+            }
+            liveLast = 0f
         }
         beatGlow = max(0f, beatGlow - dt * 2.2f)
     }

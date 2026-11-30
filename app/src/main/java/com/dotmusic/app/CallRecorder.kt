@@ -1,27 +1,41 @@
 package com.dotmusic.app
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Records the call to a file on this phone.
+ * Records a call to a file on this phone.
  *
  * Android only lets privileged apps capture both sides of a call, so the recorder asks for the
  * call's own audio first and steps down to the communication stream, then the microphone. On phones
- * that refuse the first two, the recording holds what the microphone can hear — your side — until
- * the platform allows more. Files live in the app's own storage and never leave the phone unless you
- * send them.
+ * that refuse the first two, the microphone is all that is left — and during a call the platform
+ * often silences it, so a recording only counts when the file that was written can actually be read
+ * back. The media work happens on a worker thread; the call screen only hears the result.
  */
 object CallRecorder {
+    private val lock = Any()
+    private val main = Handler(Looper.getMainLooper())
     private var recorder: MediaRecorder? = null
     private var target: File? = null
+    private var cancelled = false
 
-    val active: Boolean get() = recorder != null
+    /** The recorder is preparing, or already writing. */
+    @Volatile
+    var active = false
+        private set
+
+    /** The file holds the call's own audio, not just the microphone. */
+    @Volatile
+    var twoSided = false
+        private set
 
     fun dir(c: Context): File = File(c.filesDir, "recordings").apply { mkdirs() }
 
@@ -36,15 +50,37 @@ object CallRecorder {
     private fun make(c: Context): MediaRecorder =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(c) else MediaRecorder()
 
-    fun start(c: Context): Boolean {
-        if (recorder != null) return false
+    /**
+     * Opens a file on a worker thread and reports it once the recorder is actually writing, or null
+     * when this phone would not open a source at all.
+     */
+    fun start(c: Context, done: (File?) -> Unit) {
+        if (active) {
+            done(target)
+            return
+        }
+        val app = c.applicationContext
+        active = true
+        twoSided = false
+        cancelled = false
+        Thread {
+            val file = open(app)
+            main.post {
+                if (file == null) active = false
+                done(file)
+            }
+        }.start()
+    }
+
+    private fun open(c: Context): File? {
         val file = File(dir(c), "call-" + System.currentTimeMillis() + ".m4a")
-        val audio = arrayOf(
-            MediaRecorder.AudioSource.VOICE_CALL,
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.MIC
+        val sources = listOf(
+            MediaRecorder.AudioSource.VOICE_CALL to true,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION to false,
+            MediaRecorder.AudioSource.MIC to false
         )
-        for (source in audio) {
+        for ((source, both) in sources) {
+            if (cancelled) break
             val r = make(c)
             val ok = runCatching {
                 r.setAudioSource(source)
@@ -57,30 +93,67 @@ object CallRecorder {
                 r.prepare()
                 r.start()
             }.isSuccess
-            if (ok) {
-                recorder = r
-                target = file
-                return true
+            if (ok && !cancelled) {
+                synchronized(lock) {
+                    recorder = r
+                    target = file
+                }
+                twoSided = both
+                return file
             }
+            if (ok) runCatching { r.stop() }
             runCatching { r.release() }
             runCatching { file.delete() }
         }
-        return false
+        return null
     }
 
-    /** Stops the recording and returns the file, or null when nothing usable was written. */
-    fun stop(c: Context): File? {
-        val r = recorder ?: return null
-        recorder = null
-        runCatching { r.stop() }
-        runCatching { r.release() }
-        val file = target
-        target = null
-        if (file == null || !file.exists() || file.length() == 0L) {
-            file?.delete()
-            return null
+    /**
+     * Closes the file on a worker thread and reports it, or null when nothing usable was written.
+     * A call the platform silenced still leaves a header on disk; that is not a recording, so the
+     * file is only kept when Android can read a real duration out of it.
+     */
+    fun stop(c: Context, done: (File?) -> Unit) {
+        cancelled = true
+        val (r, file) = synchronized(lock) {
+            val held = recorder to target
+            recorder = null
+            target = null
+            held
         }
-        return file
+        active = false
+        twoSided = false
+        if (r == null && file == null) {
+            done(null)
+            return
+        }
+        Thread {
+            if (r != null) {
+                runCatching { r.stop() }
+                runCatching { r.release() }
+            }
+            val kept = if (file != null && playable(file)) file else {
+                file?.delete()
+                null
+            }
+            main.post { done(kept) }
+        }.start()
+    }
+
+    /** A file Android can actually play back: it has a real duration, not just a header. */
+    private fun playable(file: File): Boolean {
+        if (!file.exists() || file.length() == 0L) return false
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            ms >= 500L
+        } catch (t: Throwable) {
+            false
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     fun delete(c: Context, file: File): Boolean = runCatching { file.delete() }.getOrDefault(false)
