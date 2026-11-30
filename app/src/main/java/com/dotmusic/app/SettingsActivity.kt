@@ -114,7 +114,7 @@ class SettingsActivity : Activity() {
             contentDescription = getString(R.string.close)
             Motion.press(this, 0.94f)
             setOnClickListener { Glass.tap(this); finish() }
-        }, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { bottomMargin = dp(4f) })
+        }, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { bottomMargin = dp(4f) })
         column.addView(header, LinearLayout.LayoutParams(-1, -2))
 
         val scroll = ScrollView(this).apply {
@@ -211,7 +211,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun section(label: String): View = Glass.section(this, label).apply {
-        setPadding(dp(6f), dp(22f), dp(6f), dp(9f))
+        setPadding(dp(6f), dp(22f), dp(6f), dp(10f))
     }
 
     /** Rows stacked in one card, a hairline between them, inset past the leading glyph. */

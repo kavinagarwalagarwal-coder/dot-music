@@ -119,7 +119,8 @@ class DotCallActivity : Activity() {
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20f), 0, dp(16f), 0)
+            // The bar's labels sit on the app's page gutter, not an inset of their own.
+            setPadding(dp(18f), 0, dp(18f), 0)
         }
         topBar.addView(Glass.text(this, getString(R.string.call_title).uppercase(), 12f, Glass.MUTED, dot = true, spacing = 0.2f),
             LinearLayout.LayoutParams(0, -2, 1f))

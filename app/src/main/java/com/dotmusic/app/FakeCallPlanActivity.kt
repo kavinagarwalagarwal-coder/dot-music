@@ -93,7 +93,7 @@ class FakeCallPlanActivity : Activity() {
             val top = maxOf(insets.systemWindowInsetTop, cutout)
             @Suppress("DEPRECATION")
             val bottom = insets.systemWindowInsetBottom
-            column.setPadding(dp(18f), top + dp(10f), dp(18f), bottom + dp(18f))
+            column.setPadding(dp(18f), top + dp(10f), dp(18f), bottom + dp(16f))
             insets
         }
 
@@ -105,7 +105,7 @@ class FakeCallPlanActivity : Activity() {
         titles.addView(Glass.text(this, "DOT", 9f, Glass.RED, dot = true, spacing = 0.22f).apply {
             setPadding(dp(2f), 0, 0, dp(4f))
         })
-        titles.addView(Glass.display(this, getString(R.string.practice_title), 30f))
+        titles.addView(Glass.display(this, getString(R.string.practice_title), 32f))
         header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(TextView(this).apply {
             text = "✕"
@@ -118,7 +118,7 @@ class FakeCallPlanActivity : Activity() {
             contentDescription = getString(R.string.close)
             Motion.press(this, 0.94f)
             setOnClickListener { Glass.tap(this); finish() }
-        }, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { bottomMargin = dp(4f) })
+        }, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { bottomMargin = dp(4f) })
         column.addView(header, LinearLayout.LayoutParams(-1, -2))
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

@@ -117,7 +117,8 @@ class FakeCallActivity : Activity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20f), 0, dp(16f), 0)
+            // Same gutter as the real call screen, so the two read as one screen.
+            setPadding(dp(18f), 0, dp(18f), 0)
         }
         topBar.addView(
             Glass.text(this, getString(R.string.simulated_call).uppercase(), 12f, Glass.MUTED, dot = true, spacing = 0.2f),
