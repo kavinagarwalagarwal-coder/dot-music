@@ -224,10 +224,9 @@ class DialerActivity : Activity() {
      * between the title and the content.
      */
     /**
-     * Each tab is its own piece of glass: the backdrop behind it is drawn through a rounded-rect
-     * refraction shader, so the dot grid warps at its rim and moves as the page behind it animates,
-     * and a bright rim sits on top. Nothing here is one shared capsule — that is what makes it read
-     * like the iOS bar instead of a grey pill.
+     * The bar is one capsule of glass: the backdrop behind it goes through a lens shader, so the
+     * grid bends and splits into colour at the rim and moves as the page behind it animates, with
+     * the shader's own edge lighting sitting on top.
      */
     private fun buildDock() {
         dock = LinearLayout(this).apply {
@@ -246,9 +245,11 @@ class DialerActivity : Activity() {
         // labels readable. Both layers are Views so no Compose is needed (see LiquidGlassView.kt).
         val backdrop = GlassBackdropView(this).apply {
             source = aura
-            reachDp = 24f
-            bendDp = 18f
-            softnessDp = 12f
+            reachDp = 18f
+            bendDp = 14f
+            rimDp = 2.5f
+            dispersion = 0.06f
+            softnessDp = 8f
         }
         val rim = GlassRimView(this).apply { live = backdrop.live }
         val shell = FrameLayout(this).apply {

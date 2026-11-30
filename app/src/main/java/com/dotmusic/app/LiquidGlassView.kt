@@ -5,28 +5,25 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.view.View
-import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Liquid glass, the way Kyant0's Backdrop library (Apache-2.0, github.com/Kyant0/AndroidLiquidGlass)
- * does it, rebuilt for Views because Dot Phone has no Compose: the backdrop behind the bar is drawn
- * into the bar's own layer, blurred, then bent through a rounded-rect refraction shader, and a
- * translucent surface keeps the labels readable.
+ * Liquid glass, ported from fletchmckee/liquid (Apache-2.0, github.com/FletchMcKee/liquid), which
+ * in turn builds on Kyant0's AndroidLiquidGlass. Dot Phone has no Compose, so the same AGSL shader
+ * is driven by a plain View: the page behind the bar is drawn into the bar's own layer and the
+ * shader bends it at the rim, splits its colours the way a real lens does, tints it, and lights the
+ * edge from the shape's own normal.
  *
- * [reachDp] and [bendDp] decide how thick the bent edge looks; [softnessDp] how much of the page
- * behind it survives. Higher values read as a fatter drop of glass, which is what the reference bar
- * looks like.
+ * The shader does the shaping too — its anti-aliased alpha is what cuts the capsule out of the
+ * layer, so there is no `clipPath` softening the edge into a sticker.
  *
- * Everything degrades quietly: below Android 13, or when a driver refuses the shader, nothing is
- * refracted and the rim alone draws the capsule the bar had before.
+ * Below Android 13, or when a driver refuses the shader, nothing is refracted and the rim alone
+ * draws the capsule the bar had before.
  */
 class GlassBackdropView(context: Context) : View(context) {
     /** What sits behind the bar — here, the activity's own backdrop. */
@@ -36,22 +33,30 @@ class GlassBackdropView(context: Context) : View(context) {
     var cornerDp = 0f
 
     /** How far in from the edge the glass bends what is behind it, in dp. */
-    var reachDp = 22f
+    var reachDp = 18f
 
-    /** How far the bent edge pushes the backdrop, in dp. */
-    var bendDp = 24f
+    /** How far that bend pushes the page, in dp. */
+    var bendDp = 14f
 
-    /** How much the centre pulls inward, for the magnifying-lens feel, 0..1. */
-    var depthEffect = 0.28f
+    /** How wide the lit rim runs, in dp. */
+    var rimDp = 2.5f
 
-    /** The blur inside the glass, in dp. */
-    var softnessDp = 11f
+    /** Chromatic split at the rim: 0 is plastic, ~0.05 is a drop of glass. */
+    var dispersion = 0.05f
 
-    /** A small brightness lift, so the glass reads a shade lighter than the page. */
-    var lift = 1.06f
+    /** Colour of what sits behind the glass: a touch richer than the page. */
+    var saturation = 1.1f
+
+    /** Contrast of what sits behind the glass. */
+    var contrast = 1.02f
+
+    /** Wash over the refracted page, premultiplied ARGB. */
+    var tint = 0x1Affffff
+
+    /** The frost inside the glass, in dp. */
+    var softnessDp = 8f
 
     private val density = resources.displayMetrics.density
-    private val shape = Path()
 
     // Held as Any so this class never resolves an API 33 type on an older phone.
     private val lens: Any? =
@@ -73,20 +78,20 @@ class GlassBackdropView(context: Context) : View(context) {
     // The backdrop has to redraw every frame, otherwise the refraction freezes on the first
     // picture of whatever sat behind it and never "moves" when the page behind it animates.
     private var running = false
-    private var lastFrame = 0L
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (live) {
             running = true
-            lastFrame = 0L
             android.view.Choreographer.getInstance().postFrameCallback(frameCallback)
         }
     }
+
     override fun onDetachedFromWindow() {
         running = false
         android.view.Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onDetachedFromWindow()
     }
+
     private val frameCallback = object : android.view.Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
@@ -95,13 +100,11 @@ class GlassBackdropView(context: Context) : View(context) {
         }
     }
 
-    /** Re-run the shader attach after a property (reach/bend/...) changes at runtime. */
+    /** Re-run the shader attach after a property changes at runtime. */
     fun reattach() {
         if (!live) return
-        val glass = lens as? Refraction ?: return
         if (width <= 0 || height <= 0) return
-        runCatching { glass.attach(this, width, height, density, radiusFor(width.toFloat(), height.toFloat()), reachDp, bendDp, softnessDp, depthEffect, lift) }
-            .onFailure { setRenderEffect(null); visibility = GONE }
+        attach(width, height)
     }
 
     private fun radiusFor(w: Float, h: Float): Float {
@@ -109,16 +112,24 @@ class GlassBackdropView(context: Context) : View(context) {
         return min(corner, min(w, h) / 2f)
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
+    private fun attach(w: Int, h: Int) {
         val glass = lens as? Refraction ?: return
         if (w <= 0 || h <= 0) return
         runCatching {
-            glass.attach(this, w, h, density, radiusFor(w.toFloat(), h.toFloat()), reachDp, bendDp, softnessDp, depthEffect, lift)
+            glass.attach(
+                this, w, h,
+                radiusFor(w.toFloat(), h.toFloat()),
+                reachDp, bendDp, rimDp, dispersion, saturation, contrast, tint, softnessDp, density
+            )
         }.onFailure {
             setRenderEffect(null)
             visibility = GONE
         }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        attach(w, h)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -127,17 +138,13 @@ class GlassBackdropView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f || !isAttachedToWindow || !backdrop.isAttachedToWindow) return
 
-        val radius = radiusFor(w, h)
-        shape.reset()
-        shape.addRoundRect(0f, 0f, w, h, radius, radius, Path.Direction.CW)
-
         val here = IntArray(2)
         val there = IntArray(2)
         getLocationInWindow(here)
         backdrop.getLocationInWindow(there)
 
+        // No clip here: the shader cuts the capsule out of this layer with its own anti-aliasing.
         canvas.save()
-        canvas.clipPath(shape)
         canvas.translate((there[0] - here[0]).toFloat(), (there[1] - here[1]).toFloat())
         backdrop.draw(canvas)
         canvas.restore()
@@ -145,112 +152,160 @@ class GlassBackdropView(context: Context) : View(context) {
 
     /** The API 33 half: the lens shader and the render effect that feeds it the layer. */
     private class Refraction {
-        private val shader = RuntimeShader(GlassBackdropView.REFRACTION)
+        private val shader = RuntimeShader(GlassBackdropView.LIQUID)
 
         fun attach(
             view: View,
             w: Int,
             h: Int,
-            density: Float,
             radius: Float,
             reachDp: Float,
             bendDp: Float,
+            rimDp: Float,
+            dispersion: Float,
+            saturation: Float,
+            contrast: Float,
+            tint: Int,
             softnessDp: Float,
-            depthEffect: Float,
-            lift: Float
+            density: Float
         ) {
+            // The shader works in units of the shape's smaller side, the way the original does.
+            val unit = min(w, h).toFloat().coerceAtLeast(1f)
             shader.setFloatUniform("size", w.toFloat(), h.toFloat())
             shader.setFloatUniform("cornerRadii", floatArrayOf(radius, radius, radius, radius))
-            shader.setFloatUniform("refractionHeight", reachDp * density)
-            shader.setFloatUniform("refractionAmount", -bendDp * density)
-            shader.setFloatUniform("depthEffect", depthEffect)
-            shader.setFloatUniform("lift", lift)
+            shader.setFloatUniform("refraction", reachDp * density / unit)
+            shader.setFloatUniform("curve", bendDp * density / unit)
+            shader.setFloatUniform("edge", rimDp * density / unit)
+            shader.setColorUniform("tint", tint)
+            shader.setFloatUniform("saturation", saturation)
+            shader.setFloatUniform("dispersion", dispersion)
+            shader.setFloatUniform("contrast", contrast)
+
+            val lens = RenderEffect.createRuntimeShaderEffect(shader, "content")
+            val blurry = softnessDp * density
             view.setRenderEffect(
-                RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(shader, "content"),
-                    RenderEffect.createBlurEffect(softnessDp * density, softnessDp * density, Shader.TileMode.CLAMP)
-                )
+                if (blurry < 1f) {
+                    lens
+                } else {
+                    RenderEffect.createChainEffect(
+                        lens,
+                        RenderEffect.createBlurEffect(blurry, blurry, Shader.TileMode.CLAMP)
+                    )
+                }
             )
         }
     }
 
     private companion object {
-        /**
-         * Rounded-rect refraction, adapted from com.kyant.backdrop's
-         * RoundedRectRefractionShaderString (Apache-2.0): pixels near the edge are displaced along
-         * the shape's gradient, most at the rim and not at all past [refractionHeight].
-         */
-        val REFRACTION = """
+        /** fletchmckee/liquid's LiquidShader, Apache-2.0, kept as-is except for comment trims. */
+        val LIQUID = """
             uniform shader content;
             uniform float2 size;
             uniform float4 cornerRadii;
-            uniform float refractionHeight;
-            uniform float refractionAmount;
-            uniform float depthEffect;
-            uniform float lift;
+            uniform float refraction;
+            uniform float curve;
+            uniform float edge;
+            layout(color) uniform half4 tint;
+            uniform float saturation;
+            uniform float dispersion;
+            uniform float contrast;
 
-            float radiusAt(float2 centeredCoord, float4 radii) {
-                if (centeredCoord.x >= 0.0) {
-                    if (centeredCoord.y <= 0.0) return radii.y;
-                    else return radii.z;
+            const float AA_WIDTH_PX = 1.5;
+
+            float computeSdf(in float2 p, in float2 b, in half4 r) {
+                r.xy = (p.x > 0.0) ? r.xy : r.zw;
+                r.x = (p.y > 0.0) ? r.x : r.y;
+                float2 q = abs(p) - b + r.x;
+                return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
+            }
+
+            float2 computeSdfNormal(float2 pos, float2 shapeSize, half4 vr) {
+                vr.xy = (pos.x > 0.0) ? vr.xy : vr.zw;
+                vr.x = (pos.y > 0.0) ? vr.x : vr.y;
+                float r = vr.x;
+                float2 w = abs(pos) - (shapeSize - r);
+                float2 s = float2(pos.x < 0.0 ? -1.0 : 1.0, pos.y < 0.0 ? -1.0 : 1.0);
+                float g = max(w.x, w.y);
+                float2 q = max(w, 0.0);
+                float l = length(q);
+                return s * ((g > 0.0) ? q / l : ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0)));
+            }
+
+            half3 applyColorAdjustments(half3 color) {
+                float lum = dot(color, half3(0.2126, 0.7152, 0.0722));
+                color = saturate(mix(half3(lum), color, saturation));
+                return saturate((color - 0.5) * contrast + 0.5);
+            }
+
+            half4 main(float2 fragCoord) {
+                float minDimension = min(size.x, size.y);
+                float2 center = size * 0.5;
+                float2 shapeCoord = (fragCoord - center) / minDimension;
+                float2 shapeSize = size / minDimension;
+                float2 halfShapeSize = shapeSize * 0.5;
+                half4 shapeVr = half4(cornerRadii);
+                float shapeSdf = computeSdf(shapeCoord, halfShapeSize, shapeVr);
+
+                float aaWidth = AA_WIDTH_PX / minDimension;
+                if (shapeSdf > aaWidth) {
+                    return half4(0.0);
+                }
+
+                half4 lensVr = min(shapeVr * 1.5, half4(min(shapeSize.x, shapeSize.y) * 0.5));
+                float2 sdfNormal = computeSdfNormal(shapeCoord, halfShapeSize, lensVr);
+
+                half4 fragColor;
+                float2 baseCoord = fragCoord;
+                if (refraction > 0.0 && curve > 0.0) {
+                    float lensDepth = 1.0 - saturate(-shapeSdf / refraction);
+                    float distortion = 1.0 - sqrt(1.0 - lensDepth * lensDepth);
+                    float normalDisplacement = distortion * -curve * minDimension;
+                    baseCoord = fragCoord + normalDisplacement * sdfNormal;
+                }
+
+                if (dispersion > 0.0) {
+                    float2 distFromCenter = (fragCoord - center) / size;
+                    float2 aberration = dispersion * distFromCenter * distFromCenter * distFromCenter * minDimension;
+                    float2 coordR = baseCoord - aberration;
+                    float2 coordG = baseCoord;
+                    float2 coordB = baseCoord + aberration;
+
+                    float2 shapeCoordR = (coordR - center) / minDimension;
+                    float2 shapeCoordB = (coordB - center) / minDimension;
+                    bool validR = computeSdf(shapeCoordR, halfShapeSize, shapeVr) <= 0.0;
+                    bool validB = computeSdf(shapeCoordB, halfShapeSize, shapeVr) <= 0.0;
+                    half4 colorG = content.eval(coordG);
+                    half4 colorR = validR ? content.eval(coordR) : colorG;
+                    half4 colorB = validB ? content.eval(coordB) : colorG;
+                    fragColor = half4(colorR.r, colorG.g, colorB.b, colorG.a);
                 } else {
-                    if (centeredCoord.y <= 0.0) return radii.x;
-                    else return radii.w;
+                    fragColor = content.eval(baseCoord);
                 }
-            }
 
-            float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
-                float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-                float outside = length(max(cornerCoord, 0.0)) - radius;
-                float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
-                return outside + inside;
-            }
-
-            float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
-                float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-                if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
-                    return sign(coord) * normalize(max(cornerCoord, 0.0));
-                } else {
-                    float gradX = step(cornerCoord.y, cornerCoord.x);
-                    return sign(coord) * float2(gradX, 1.0 - gradX);
+                if (fragColor.a <= 0.0) {
+                    fragColor = content.eval(fragCoord);
                 }
-            }
 
-            float circleMap(float x) {
-                return 1.0 - sqrt(1.0 - x * x);
-            }
+                fragColor.rgb = applyColorAdjustments(fragColor.rgb);
+                fragColor.rgb = mix(fragColor.rgb, tint.rgb, tint.a);
 
-            half4 sampleLifted(float2 coord) {
-                half4 c = content.eval(coord);
-                return half4(min(c.rgb * lift, half3(1.0)), c.a);
-            }
+                float edgeSmooth = smoothstep(-edge, 0.0, shapeSdf);
+                float2 lightDirection = float2(-0.15, -0.15);
+                float nDotL = abs(dot(sdfNormal, lightDirection));
+                float edgeLighting = edgeSmooth * nDotL;
+                fragColor.rgb += edgeLighting;
 
-            half4 main(float2 coord) {
-                float2 halfSize = size * 0.5;
-                float2 centeredCoord = coord - halfSize;
-                float radius = radiusAt(centeredCoord, cornerRadii);
-
-                float sd = sdRoundedRect(centeredCoord, halfSize, radius);
-                if (-sd >= refractionHeight) {
-                    return sampleLifted(coord);
-                }
-                sd = min(sd, 0.0);
-
-                float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
-                float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-                float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
-
-                float2 refractedCoord = coord + d * grad;
-                return sampleLifted(refractedCoord);
+                float aaAlpha = 1.0 - smoothstep(-aaWidth * 0.5, aaWidth * 0.5, shapeSdf);
+                return fragColor * aaAlpha;
             }
         """.trimIndent()
     }
 }
 
 /**
- * The readable half of the glass: a light wash over the refracted backdrop, a sheen down the top,
- * one bright highlight sitting just inside the top edge, a soft shade along the bottom and a rim
- * that runs from bright to quiet — the cue that says "a drop of glass" rather than "a grey pill".
+ * The readable half of the glass. The shader now lights the rim itself and tints the surface, so
+ * this only adds what a shader sampling its own layer cannot: a soft sheen down the top and a
+ * hairline outline that keeps the capsule from dissolving into a bright page.
  *
  * [lift] brightens all of it: the tab you are on is a raised bubble, the others sit in the bar.
  * Without refraction it thickens and draws the plain capsule the bar had before.
@@ -267,43 +322,12 @@ class GlassRimView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val spark = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = density
-        color = Color.argb(40, 255, 255, 255)
-    }
-
-    // A slowly drifting highlight, so the glass reads as alive instead of a sticker.
-    private var phase = 0f
-    private var running = false
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (live) {
-            running = true
-            android.view.Choreographer.getInstance().postFrameCallback(driftCallback)
-        }
-    }
-    override fun onDetachedFromWindow() {
-        running = false
-        android.view.Choreographer.getInstance().removeFrameCallback(driftCallback)
-        super.onDetachedFromWindow()
-    }
-    private val driftCallback = object : android.view.Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!running) return
-            phase += 0.012f
-            if (phase > 6.283f) phase -= 6.283f
-            invalidate()
-            android.view.Choreographer.getInstance().postFrameCallbackDelayed(this, 40L)
-        }
+        color = Color.WHITE
     }
 
     private var gloss: LinearGradient? = null
-    private var sparkle: RadialGradient? = null
-    private var foot: LinearGradient? = null
-    private var rim: LinearGradient? = null
 
     init {
         isClickable = false
@@ -318,29 +342,10 @@ class GlassRimView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val height = h.toFloat().coerceAtLeast(1f)
-        val width = w.toFloat().coerceAtLeast(1f)
         gloss = LinearGradient(
-            0f, 0f, 0f, height * 0.8f,
-            intArrayOf(Color.argb(56, 255, 255, 255), Color.argb(14, 255, 255, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
-        )
-        sparkle = RadialGradient(
-            width * 0.32f, -height * 0.1f, max(width * 0.55f, 1f),
-            intArrayOf(Color.argb(96, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP
-        )
-        foot = LinearGradient(
-            0f, height * 0.42f, 0f, height,
-            intArrayOf(Color.TRANSPARENT, Color.argb(28, 0, 0, 0)),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-        )
-        rim = LinearGradient(
-            0f, 0f, width * 0.55f, height,
-            intArrayOf(
-                Color.argb(220, 255, 255, 255),
-                Color.argb(90, 255, 255, 255),
-                Color.argb(34, 255, 255, 255)
-            ),
-            floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP
+            0f, 0f, 0f, height * 0.72f,
+            intArrayOf(Color.argb(38, 255, 255, 255), Color.argb(9, 255, 255, 255), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
     }
 
@@ -351,30 +356,15 @@ class GlassRimView(context: Context) : View(context) {
         val radius = radiusFor(w, h)
 
         if (live) {
-            fill.color = Color.argb((48 + 22f * lift).toInt(), 255, 255, 255)
-            canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fill)
-
-            sparkle?.let {
-                spark.shader = it
-                canvas.save()
-                canvas.translate(
-                    kotlin.math.sin(phase) * (w * 0.06f),
-                    kotlin.math.cos(phase * 0.7f) * (h * 0.04f)
-                )
-                canvas.drawRoundRect(0f, 0f, w, h, radius, radius, spark)
-                canvas.restore()
-                spark.shader = null
-            }
+            // The shader already carries the wash and the lit rim; only the top sheen is ours.
             gloss?.let {
                 sheen.shader = it
                 canvas.drawRoundRect(0f, 0f, w, h, radius, radius, sheen)
                 sheen.shader = null
             }
-            foot?.let {
-                shade.shader = it
-                canvas.drawRoundRect(0f, 0f, w, h, radius, radius, shade)
-                shade.shader = null
-            }
+            edge.strokeWidth = density
+            edge.alpha = (56 + 34f * lift).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(density * 0.5f, density * 0.5f, w - density * 0.5f, h - density * 0.5f, radius, radius, edge)
         } else {
             fill.color = Color.argb((190 + 24f * lift).toInt(), 14, 14, 16)
             canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fill)
@@ -383,18 +373,9 @@ class GlassRimView(context: Context) : View(context) {
                 canvas.drawRoundRect(0f, 0f, w, h, radius, radius, sheen)
                 sheen.shader = null
             }
-        }
-
-        val glow = rim
-        if (live && glow != null) {
-            edge.color = Color.WHITE
-            edge.alpha = (160 + 40f * lift).toInt().coerceIn(0, 255)
-            edge.shader = glow
-            canvas.drawRoundRect(0f, 0f, w, h, radius, radius, edge)
-            edge.shader = null
-        } else {
-            edge.color = Color.argb(38, 255, 255, 255)
-            canvas.drawRoundRect(0f, 0f, w, h, radius, radius, edge)
+            edge.strokeWidth = density
+            edge.alpha = 38
+            canvas.drawRoundRect(density * 0.5f, density * 0.5f, w - density * 0.5f, h - density * 0.5f, radius, radius, edge)
         }
     }
 }
