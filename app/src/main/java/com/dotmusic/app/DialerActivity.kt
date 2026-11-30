@@ -1291,7 +1291,7 @@ class DialerActivity : Activity() {
                 )
             }
         }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(4f), 0, dp(4f), 0) })
-        actions.setPadding(dp(16f), dp(10f), dp(16f), 0f)
+        actions.setPadding(dp(16f), dp(10f), dp(16f), 0)
         page.addView(actions, LinearLayout.LayoutParams(-1, -2))
 
         val tools = LinearLayout(this).apply {
@@ -1350,12 +1350,12 @@ class DialerActivity : Activity() {
             pair.forEach { act ->
                 line.addView(
                     tool(act.first, act.second, act.third),
-                    LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0f) }
+                    LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) }
                 )
             }
             if (pair.size == 1) {
                 line.addView(View(this), LinearLayout.LayoutParams(0, dp(46f), 1f).apply {
-                    setMargins(dp(4f), dp(8f), dp(4f), 0f)
+                    setMargins(dp(4f), dp(8f), dp(4f), 0)
                 })
             }
             extras.addView(line, LinearLayout.LayoutParams(-1, -2))
