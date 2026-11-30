@@ -146,17 +146,47 @@ class SettingsActivity : Activity() {
 
         list.addView(section(getString(R.string.section_look)))
         dotsRow = setting(getString(R.string.white_dots), "", "DO") {
-            Store.setWhiteDots(this, !Store.whiteDots(this))
-            refreshRows()
+            chooseYesNo(getString(R.string.white_dots), Store.whiteDots(this)) { v ->
+                Store.setWhiteDots(this, v)
+                refreshRows()
+            }
         }
-        hapticsRow = setting(getString(R.string.haptics), hapticsNote(), "HA") { toggleHaptics() }
-        vibrationRow = setting(getString(R.string.vibration), vibrationNote(), "VI") { toggleVibration() }
-        fontRow = setting(getString(R.string.font_size), fontNote(), "AA") { cycleFont() }
+        hapticsRow = setting(getString(R.string.haptics), hapticsNote(), "HA") {
+            chooseYesNo(getString(R.string.haptics), Store.hapticsEnabled(this)) { v ->
+                Store.setHapticsEnabled(this, v)
+                refreshRows()
+            }
+        }
+        vibrationRow = setting(getString(R.string.vibration), vibrationNote(), "VI") {
+            chooseYesNo(getString(R.string.vibration), Store.vibrationEnabled(this)) { v ->
+                Store.setVibrationEnabled(this, v)
+                refreshRows()
+            }
+        }
+        fontRow = setting(getString(R.string.font_size), fontNote(), "AA") {
+            val current = when {
+                Store.fontScale(this) < 0.95f -> 0
+                Store.fontScale(this) > 1.05f -> 2
+                else -> 1
+            }
+            chooseOption(getString(R.string.font_size), arrayOf(getString(R.string.font_small), getString(R.string.font_default), getString(R.string.font_large)), current) { which ->
+                val scale = when (which) { 0 -> 0.9f; 2 -> 1.12f; else -> 1f }
+                Store.setFontScale(this, scale)
+                refreshRows()
+            }
+        }
         faceRow = setting(getString(R.string.face_shape), faceNote(), "FS") {
-            Store.setFacesRound(this, !Store.facesRound(this))
-            refreshRows()
+            chooseOption(getString(R.string.face_shape), arrayOf(getString(R.string.faces_round), getString(R.string.faces_square)), if (Store.facesRound(this)) 0 else 1) { which ->
+                Store.setFacesRound(this, which == 0)
+                refreshRows()
+            }
         }
-        announceRow = setting(getString(R.string.call_announcements), announceNote(), "AN") { toggleAnnounce() }
+        announceRow = setting(getString(R.string.call_announcements), announceNote(), "AN") {
+            chooseYesNo(getString(R.string.call_announcements), Store.announceCaller(this)) { v ->
+                Store.setAnnounceCaller(this, v)
+                refreshRows()
+            }
+        }
         list.addView(group(dotsRow, hapticsRow, vibrationRow, fontRow, faceRow, announceRow))
         rows += dotsRow
         rows += hapticsRow
@@ -166,8 +196,19 @@ class SettingsActivity : Activity() {
         rows += announceRow
 
         list.addView(section(getString(R.string.section_missed)))
-        missedNotificationsRow = setting(getString(R.string.missed_notifications), missedNotificationsNote(), "MI") { toggleMissedNotifications() }
-        badgeRow = setting(getString(R.string.badge), badgeNote(), "BA") { toggleBadge() }
+        missedNotificationsRow = setting(getString(R.string.missed_notifications), missedNotificationsNote(), "MI") {
+            chooseYesNo(getString(R.string.missed_notifications), Store.missedNotifications(this)) { v ->
+                Store.setMissedNotifications(this, v)
+                if (!v) MissedCalls.clear(this)
+                refreshRows()
+            }
+        }
+        badgeRow = setting(getString(R.string.badge), badgeNote(), "BA") {
+            chooseYesNo(getString(R.string.badge), Store.badgeEnabled(this)) { v ->
+                Store.setBadgeEnabled(this, v)
+                refreshRows()
+            }
+        }
         missedSoundRow = setting(getString(R.string.missed_sound_desc), missedSoundNote(), "SO") { pickMissedSound() }
         list.addView(group(missedNotificationsRow, badgeRow, missedSoundRow))
         rows += missedNotificationsRow
@@ -273,6 +314,24 @@ class SettingsActivity : Activity() {
         notes[fontRow]?.text = fontNote()
         notes[faceRow]?.text = faceNote()
         notes[announceRow]?.text = announceNote()
+    }
+
+    /** Shows a chooser dialog instead of applying a change immediately. */
+    private fun chooseOption(title: String, options: Array<String>, checked: Int, onPick: (Int) -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                onPick(which)
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun chooseYesNo(title: String, current: Boolean, onPick: (Boolean) -> Unit) {
+        chooseOption(title, arrayOf(getString(R.string.setting_on), getString(R.string.setting_off)), if (current) 0 else 1) { which ->
+            onPick(which == 0)
+        }
     }
 
     // ---------------------------------------------------------------- pretend calls and blocking
