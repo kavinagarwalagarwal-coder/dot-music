@@ -583,17 +583,17 @@ class DialerActivity : Activity() {
             gravity = Gravity.CENTER
         })
         setOnClickListener {
-            if (digit == "1" && Store.speedDial(this@DialerActivity) != null) {
-                Glass.tap(this)
-                Toast.makeText(this@DialerActivity, R.string.speed_dial, Toast.LENGTH_SHORT).show()
-                dialTarget(Store.speedDial(this@DialerActivity)!!)
-            } else {
-                tap(this, digit)
-            }
+            tap(this, digit)
         }
         if (digit == "1") setOnLongClickListener {
             Glass.tap(this)
-            dialTarget("1")
+            val sd = Store.speedDial(this@DialerActivity)
+            if (sd != null) {
+                Toast.makeText(this@DialerActivity, R.string.speed_dial, Toast.LENGTH_SHORT).show()
+                dialTarget(sd)
+            } else {
+                dialTarget("1")
+            }
             true
         }
         if (digit == "0") setOnLongClickListener { tap(this, "+"); true }
