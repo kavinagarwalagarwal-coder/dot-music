@@ -70,6 +70,7 @@ class DotCallActivity : Activity() {
     private var recordSaved = false
     private var savedKnown = false
     private var recordingAtEnd = false
+    private var recorderKicked = false
     private var farewellShown = false
     private var finished = false
     private var fallbackArt: Bitmap? = null
@@ -392,7 +393,14 @@ class DotCallActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_RECORD)
             return
         }
-        if (CallRecorder.active) CallRecorderService.stop(this) else CallRecorderService.start(this)
+        if (CallRecorder.active) {
+            CallRecorderService.stop(this)
+        } else {
+            // The service may not have the recorder open yet, so the ask itself is latched: a
+            // recording begun in the call's last second still gets its outcome on the end card.
+            recorderKicked = true
+            CallRecorderService.start(this)
+        }
     }
 
     /** The recorder answers with what actually happened, so the button never lies. */
@@ -402,8 +410,11 @@ class DotCallActivity : Activity() {
         val saved = intent.getBooleanExtra(CallRecorderService.EXTRA_SAVED, false)
         val both = intent.getBooleanExtra(CallRecorderService.EXTRA_TWO_SIDED, false)
         recordOn = running
+        recorderKicked = false
         if (running) {
-            // A file has begun: the last outcome no longer describes what is being written now.
+            // A file has begun: the last outcome no longer describes what is being written now,
+            // and the call now has a recording of its own whether or not a tick has run since.
+            recordingAtEnd = true
             savedKnown = false
             recordSaved = false
         } else {
@@ -494,6 +505,7 @@ class DotCallActivity : Activity() {
             art = null
             lookedUp = ""
             recordingAtEnd = false
+            recorderKicked = false
             savedKnown = false
             recordSaved = false
             lookUp(handle)
@@ -588,7 +600,6 @@ class DotCallActivity : Activity() {
         val canRecord = active || held || callState == Call.STATE_DIALING ||
             callState == Call.STATE_CONNECTING
         val rec = CallRecorder.active && canRecord
-        if (rec) recordingAtEnd = true
         if (CallRecorder.active && !canRecord) CallRecorderService.stop(this)
         if (rec != recordOn) {
             recordOn = rec
@@ -696,6 +707,9 @@ class DotCallActivity : Activity() {
     private fun endCallCard() {
         finished = true
         handler.removeCallbacks(tick)
+        // Latch the recording from the line's real state, not from the last one-second tick: a
+        // recording started in the final second, or a service still opening its file, counts.
+        recordingAtEnd = recordingAtEnd || recorderKicked || CallRecorder.active
         keypad.visibility = View.GONE
         record.waits = false
         record.touchable = false
