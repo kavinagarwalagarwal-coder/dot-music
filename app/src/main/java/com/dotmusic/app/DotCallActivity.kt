@@ -890,7 +890,13 @@ class DotCallActivity : Activity() {
         keypad.visibility = View.GONE
         record.waits = false
         record.touchable = false
-        recordShell.animate().alpha(0f).setDuration(160).start()
+        // Frames may have been parked under the keypad; the portrait has to come apart now, and
+        // the shell may have been hidden for the same reason.
+        record.paused = false
+        recordShell.visibility = View.VISIBLE
+        // The line is gone, so the portrait comes apart the way it arrived: ring by ring from the
+        // middle outward, leaving the end card behind. The shell itself stays put.
+        record.dissolving = true
         panel.animate().alpha(0f).translationY(dp(20f).toFloat())
             .setDuration(200).setInterpolator(Motion.out).start()
         topBar.animate().alpha(0f).setDuration(160).start()

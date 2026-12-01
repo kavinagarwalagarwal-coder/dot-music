@@ -155,7 +155,38 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
     /** When the current build began; negative once it has finished. */
     private var buildStart = -1f
 
+    /**
+     * The line is over: the dots leave the way they arrived. A build pulled them in from the
+     * outside a ring at a time; this lets each ring go from the middle outward, so the portrait
+     * comes apart into the end card instead of vanishing in one frame.
+     */
+    var dissolving = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) disperse() else dissolveStart = -1f
+        }
+
+    /** When the picture started coming apart; negative while it is whole. */
+    private var dissolveStart = -1f
+
+    private fun disperse() {
+        // A call cancelled in the middle of the build: the dots stop arriving and start leaving.
+        buildStart = -1f
+        dissolveStart = t
+        lastBeat = t
+    }
+
+    /** How far a dot has left, by how far out on the disc it sits: the middle goes first. */
+    private fun gone(radius: Float, age: Float): Float =
+        if (dissolveStart < 0f) 0f else ((age - radius * 0.05f) / 0.45f).coerceIn(0f, 1f)
+
+    /** How much of the picture is left, for the parts of it that are not dots. */
+    private fun dissolveFade(): Float =
+        if (dissolveStart < 0f) 1f else 1f - ease(((t - dissolveStart) / 0.8f).coerceIn(0f, 1f))
+
     private fun assemble() {
+        dissolving = false
         buildStart = t
         lastBeat = t
         for (i in 0 until count) {
@@ -659,7 +690,7 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
      */
     private fun drawDial(canvas: Canvas) {
         if (!showInfo) return
-        val fade = buildFade()
+        val fade = buildFade() * dissolveFade()
         val r = discRadius + dp(7f)
         // A whole minute lights the full ring for that second instead of blanking it.
         val into = if (seconds > 0 && seconds % 60L == 0L) 60 else (seconds % 60L).toInt()
@@ -699,14 +730,15 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         canvas.save()
         canvas.translate(cx, cy)
         canvas.scale(rad, rad)
-        glow.alpha = (buildFade() * (if (playing) 0.5f else 0.22f) * 255 * (0.7f + 0.3f * beatGlow))
+        glow.alpha = (buildFade() * dissolveFade() * (if (playing) 0.5f else 0.22f) * 255 *
+            (0.7f + 0.3f * beatGlow))
             .toInt().coerceIn(0, 255)
         canvas.drawCircle(0f, 0f, 1f, glow)
         canvas.restore()
     }
 
     private fun drawRing(canvas: Canvas) {
-        val fade = buildFade()
+        val fade = buildFade() * dissolveFade()
         val base = discRadius + dp(18f)
         for (b in 0 until bands) {
             val a = b * 2f * PI.toFloat() / bands - PI.toFloat() / 2 + spin * 0.25f
@@ -726,13 +758,17 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         val m = ease(mix)
         val dim = if (playing) 1f else 0.6f
         val age = if (buildStart >= 0f) t - buildStart else -1f
+        val goneAge = if (dissolveStart >= 0f) t - dissolveStart else -1f
         for (i in 0 until count) {
             if (!alive[i]) continue
             // A dot that has not arrived yet is not drawn, and one arriving grows into its size.
             val b = if (age >= 0f) ease(born(i, age)) else 1f
             if (b <= 0.005f) continue
+            // Leaving: each ring gets its turn from the middle outward, spreading as it goes.
+            val leave = if (goneAge >= 0f) ease(gone(homeR[i], goneAge)) else 0f
+            if (leave >= 1f) continue
             val lum = lumFrom[i] + (lumTo[i] - lumFrom[i]) * m
-            var r = DotArt.halftoneRadius(lum, cell) * (0.3f + 0.7f * b)
+            var r = DotArt.halftoneRadius(lum, cell) * (0.3f + 0.7f * b) * (1f - leave)
             r *= 1f + (if (playing) 0.07f else 0.02f) * sin(t * 1.8f - homeR[i] * 0.42f)
             for (j in rippleT.indices) {
                 val age = t - rippleT[j]
@@ -749,19 +785,25 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
             val speed = kotlin.math.abs(vx[i]) + kotlin.math.abs(vy[i])
             val c = blend(colFrom[i], colTo[i], m)
             dot.color = if (speed > 900f * d) blend(c, Color.WHITE, 0.35f) else c
-            dot.alpha = (255 * dim * min(1f, b * 1.7f)).toInt().coerceIn(0, 255)
-            canvas.drawCircle(x[i], y[i], r, dot)
+            dot.alpha = (255 * dim * min(1f, b * 1.7f) * (1f - leave)).toInt().coerceIn(0, 255)
+            canvas.drawCircle(
+                x[i] + (x[i] - cx) * 0.85f * leave,
+                y[i] + (y[i] - cy) * 0.85f * leave,
+                r, dot
+            )
         }
-        val core = if (age >= 0f) ease((age / 0.3f).coerceIn(0f, 1f)) else 1f
+        val coreFade = if (goneAge >= 0f) 1f - ease(gone(0f, goneAge)) else 1f
+        val core = (if (age >= 0f) ease((age / 0.3f).coerceIn(0f, 1f)) else 1f) * coreFade
         if (core > 0.01f) {
             dot.color = DotArt.SPINDLE_RED
-            dot.alpha = 255
+            dot.alpha = (255 * coreFade).toInt().coerceIn(0, 255)
             canvas.drawCircle(cx, cy, cell * (0.62f + 0.25f * beatGlow) * core, dot)
         }
     }
 
     private fun drawTitle(canvas: Canvas) {
         val p = pitch()
+        val fade = dissolveFade()
         val w = titleCols * p
         val scrolls = w > width - dp(48f)
         val gap = dp(60f)
@@ -777,8 +819,9 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
                 val drop = (1f - ease(local)) * -dp(40f)
                 for (r in 0 until titleRows) {
                     val on = titleMask[r * titleCols + cX]
-                    dot.color = if (on) Color.WHITE else Color.argb(22, 255, 255, 255)
-                    if (on) dot.alpha = (255 * local).toInt()
+                    dot.color = if (on) Color.WHITE
+                    else Color.argb((22 * fade).toInt().coerceIn(0, 255), 255, 255, 255)
+                    if (on) dot.alpha = (255 * local * fade).toInt().coerceIn(0, 255)
                     canvas.drawCircle(xx, titleTop + (r + .5f) * p + drop, if (on) p * 0.4f else p * 0.22f, dot)
                 }
             }
@@ -786,16 +829,18 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
     }
 
     private fun drawInfo(canvas: Canvas) {
+        val fade = dissolveFade()
         if (waits) {
             // Three dots on a slow wave: the line exists, it just isn't up yet.
             for (i in 0 until 3) {
                 val wave = sin(t * 2.6f - i * 0.7f) * 0.5f + 0.5f
                 dot.color = Color.WHITE
-                dot.alpha = (44 + 190 * wave).toInt().coerceIn(0, 255)
+                dot.alpha = ((44 + 190 * wave) * fade).toInt().coerceIn(0, 255)
                 canvas.drawCircle(width / 2f + (i - 1) * dp(15f), infoY - dp(5f), dp(2.4f), dot)
             }
             return
         }
+        label.alpha = (178 * fade).toInt().coerceIn(0, 255)
         canvas.drawText((subtitle ?: "").uppercase(), width / 2f, infoY, label)
     }
 
