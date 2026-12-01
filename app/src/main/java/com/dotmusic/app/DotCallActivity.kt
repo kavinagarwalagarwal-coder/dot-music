@@ -431,6 +431,7 @@ class DotCallActivity : Activity() {
         val shrink = if (open) 0.96f else 1f
         val fade = if (open) 0.45f else 1f
         if (::record.isInitialized) {
+            record.touchable = !open
             record.animate().scaleX(shrink).scaleY(shrink).alpha(fade)
                 .setDuration(260).setInterpolator(Motion.out).start()
         }
@@ -670,6 +671,7 @@ class DotCallActivity : Activity() {
         handler.removeCallbacks(tick)
         keypad.visibility = View.GONE
         record.waits = false
+        record.touchable = false
         recordShell.animate().alpha(0f).setDuration(160).start()
         panel.animate().alpha(0f).translationY(dp(20f).toFloat())
             .setDuration(200).setInterpolator(Motion.out).start()

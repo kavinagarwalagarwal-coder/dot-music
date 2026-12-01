@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.Choreographer
+import android.view.MotionEvent
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -117,6 +118,72 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
             field = value
             invalidate()
         }
+
+    /** Whether a finger may touch the portrait. Off while a sheet covers it. */
+    var touchable = true
+        set(value) {
+            field = value
+            if (!value) pressing = false
+            invalidate()
+        }
+
+    // ---------------------------------------------------------------- touch
+
+    private var pressing = false
+    private var poke = 0f
+    private var pokeX = 0f
+    private var pokeY = 0f
+    private var lastAngle = 0f
+
+    /**
+     * The portrait answers a finger the way the grid does: the dots around it move aside and swell,
+     * and dragging round the disc turns it. Everything springs back when the finger lifts.
+     */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!touchable) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (hypot(event.x - cx, event.y - cy) > discRadius * 1.15f) return false
+                pokeX = event.x
+                pokeY = event.y
+                lastAngle = atan2(event.y - cy, event.x - cx)
+                pressing = true
+                ripple(pokeX, pokeY, 0.55f)
+                if (Store.hapticsEnabled(context)) {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!pressing) return false
+                pokeX = event.x
+                pokeY = event.y
+                val angle = atan2(event.y - cy, event.x - cx)
+                var turn = angle - lastAngle
+                if (turn > PI.toFloat()) turn -= 2f * PI.toFloat()
+                if (turn < -PI.toFloat()) turn += 2f * PI.toFloat()
+                // The disc follows the finger round, so it can be turned like a record.
+                spin += turn * 0.55f
+                lastAngle = angle
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!pressing) return false
+                pressing = false
+                invalidate()
+                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
 
     private var art: Bitmap? = null
     private var width = 0
@@ -424,6 +491,7 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         val targetSpin = if (playing) (2f * PI.toFloat() / 18f) else 0f
         spinSpeed += (targetSpin - spinSpeed) * min(1f, dt * 1.5f)
         spin += spinSpeed * dt
+        poke += ((if (pressing) 1f else 0f) - poke) * min(1f, dt * 9f)
         if (mix < 1f) mix = min(1f, mix + dt / 0.9f)
         listen(dt)
 
@@ -445,6 +513,18 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
                 val e = rippleS[j] * exp(-(front * front) / (2f * (34f * d) * (34f * d))) * (1f - age / 1.6f)
                 hx += dx / dist * e * 9f * d
                 hy += dy / dist * e * 9f * d
+            }
+            if (poke > 0.01f) {
+                // A finger is on the portrait: nearby dots lean away from it and spring back.
+                val dx = hx - pokeX
+                val dy = hy - pokeY
+                val dist = hypot(dx, dy)
+                val reach = dp(96f)
+                if (dist < reach && dist > 0.01f) {
+                    val f = (1f - dist / reach) * poke
+                    hx += dx / dist * f * dp(30f)
+                    hy += dy / dist * f * dp(30f)
+                }
             }
             val ax = (hx - x[i]) * k - vx[i] * damp
             val ay = (hy - y[i]) * k - vy[i] * damp
@@ -555,6 +635,11 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
                 val dist = hypot(x[i] - rippleX[j], y[i] - rippleY[j])
                 val front = age * 520f * d - dist
                 r *= 1f + 0.55f * rippleS[j] * exp(-(front * front) / (2f * (30f * d) * (30f * d))) * (1f - age / 1.6f)
+            }
+            if (poke > 0.01f) {
+                val near = hypot(x[i] - pokeX, y[i] - pokeY)
+                val reach = dp(80f)
+                if (near < reach) r *= 1f + 0.45f * poke * (1f - near / reach)
             }
             val speed = kotlin.math.abs(vx[i]) + kotlin.math.abs(vy[i])
             val c = blend(colFrom[i], colTo[i], m)
