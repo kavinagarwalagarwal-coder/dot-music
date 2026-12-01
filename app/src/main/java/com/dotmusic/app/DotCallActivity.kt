@@ -68,6 +68,10 @@ class DotCallActivity : Activity() {
     private var holdOn: Boolean? = null
     private var connectedSeconds = 0L
     private var recordSaved = false
+    private var savedKnown = false
+    private var recordingAtEnd = false
+    private var endPending = false
+    private var farewellShown = false
     private var finished = false
     private var fallbackArt: Bitmap? = null
     private var fallbackTitle = ""
@@ -78,6 +82,9 @@ class DotCallActivity : Activity() {
     private var bottomInset = 0
 
     private val handler = Handler(Looper.getMainLooper())
+
+    /** Fires if the recorder never answers, so the end card can't hang on it. */
+    private val farewellWait = Runnable { showFarewell() }
     private val tick = object : Runnable {
         override fun run() {
             updateCall()
@@ -150,6 +157,7 @@ class DotCallActivity : Activity() {
         // The panel is a pane of glass rather than a fill, so the portrait's dots pass under it.
         panel = GlassPanel(this).apply {
             cornerDp = 32f
+            scrim = 190
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(10f), dp(12f), dp(10f), dp(12f))
         }
@@ -288,6 +296,12 @@ class DotCallActivity : Activity() {
         letterSpacing = 0.04f
         gravity = Gravity.CENTER
         maxLines = 1
+        // A circle is a fixed size and the dot face is wide, so the label fits itself to the dial
+        // instead of being clipped: SPKR and WIRE both land inside the ring on any screen.
+        setAutoSizeTextTypeUniformWithConfiguration(
+            6, 9, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+        )
+        setPadding(dp(5f), 0, dp(5f), 0)
         ellipsize = android.text.TextUtils.TruncateAt.END
         setTextColor(Glass.INK)
         background = Glass.panel(this@DotCallActivity, 999f)
@@ -301,6 +315,7 @@ class DotCallActivity : Activity() {
     private fun buildKeypad(): LinearLayout {
         val card = GlassPanel(this).apply {
             cornerDp = 30f
+            scrim = 205
             setPadding(dp(10f), dp(10f), dp(10f), dp(12f))
             visibility = View.GONE
         }
@@ -388,7 +403,15 @@ class DotCallActivity : Activity() {
         val saved = intent.getBooleanExtra(CallRecorderService.EXTRA_SAVED, false)
         val both = intent.getBooleanExtra(CallRecorderService.EXTRA_TWO_SIDED, false)
         recordOn = running
-        if (!running && saved) recordSaved = true
+        if (running) {
+            // A file has begun: the last outcome no longer describes what is being written now.
+            savedKnown = false
+            recordSaved = false
+        } else {
+            savedKnown = true
+            if (saved) recordSaved = true
+            if (endPending) showFarewell()
+        }
         paintRecord(running)
         val message = when {
             running -> R.string.recording_started
@@ -470,6 +493,9 @@ class DotCallActivity : Activity() {
             name = null
             art = null
             lookedUp = ""
+            recordingAtEnd = false
+            savedKnown = false
+            recordSaved = false
             lookUp(handle)
         }
 
@@ -562,6 +588,7 @@ class DotCallActivity : Activity() {
         val canRecord = active || held || callState == Call.STATE_DIALING ||
             callState == Call.STATE_CONNECTING
         val rec = CallRecorder.active && canRecord
+        if (rec) recordingAtEnd = true
         if (CallRecorder.active && !canRecord) CallRecorderService.stop(this)
         if (rec != recordOn) {
             recordOn = rec
@@ -676,6 +703,22 @@ class DotCallActivity : Activity() {
         panel.animate().alpha(0f).translationY(dp(20f).toFloat())
             .setDuration(200).setInterpolator(Motion.out).start()
         topBar.animate().alpha(0f).setDuration(160).start()
+        // A file may still be landing. The card waits for the recorder's own answer, so RECORDED
+        // is never missed because the stop notification arrived a moment after the line dropped.
+        if (recordingAtEnd && !savedKnown) {
+            endPending = true
+            handler.postDelayed(farewellWait, RECORDER_WAIT_MS)
+        } else {
+            showFarewell()
+        }
+    }
+
+    /** The card itself: written only once the recording's outcome is known, or has timed out. */
+    private fun showFarewell() {
+        if (farewellShown) return
+        farewellShown = true
+        endPending = false
+        handler.removeCallbacks(farewellWait)
         farewellTitle.text = if (connectedSeconds > 0) clock(connectedSeconds) else getString(R.string.ended).uppercase()
         farewellNote.text = if (recordSaved) getString(R.string.recorded_call).uppercase() else ""
         farewellNote.visibility = if (recordSaved) View.VISIBLE else View.GONE
@@ -811,6 +854,7 @@ class DotCallActivity : Activity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(farewellWait)
         beat?.stop()
         beat = null
         tts?.let { engine ->
@@ -824,6 +868,9 @@ class DotCallActivity : Activity() {
 
     companion object {
         private const val REQ_RECORD = 61
+
+        /** How long the end card will hold for the recorder before writing itself anyway. */
+        private const val RECORDER_WAIT_MS = 2500L
 
         fun intent(context: Context) = Intent(context, DotCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

@@ -336,6 +336,7 @@ internal class GlassSurface(context: Context) {
         strokeWidth = 1.1f * d
     }
     private val specular = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shape = Path()
     private val edge = Path()
     private val box = RectF()
@@ -384,6 +385,17 @@ internal class GlassSurface(context: Context) {
         built = true
     }
 
+    /**
+     * Smoked glass: a near-black wash inside the shape, drawn under the fill and rim. Cards that
+     * carry text sit over a moving portrait, so they need to settle what is behind them without
+     * losing the glass — the rim and the specular still come through.
+     */
+    fun drawScrim(canvas: Canvas, alpha: Int) {
+        if (!built || alpha <= 0) return
+        scrim.color = Color.argb(alpha, 6, 6, 8)
+        canvas.drawPath(shape, scrim)
+    }
+
     fun draw(canvas: Canvas) {
         if (!built) return
         val w = box.width()
@@ -428,6 +440,9 @@ class GlassSheen(context: Context) : View(context) {
 class GlassPanel(context: Context) : LinearLayout(context) {
     var cornerDp = 26f
 
+    /** How much dark wash sits inside the glass: enough for text over a bright portrait. */
+    var scrim = 0
+
     private val d = resources.displayMetrics.density
     private val surface = GlassSurface(context)
 
@@ -441,6 +456,7 @@ class GlassPanel(context: Context) : LinearLayout(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        surface.drawScrim(canvas, scrim)
         surface.draw(canvas)
     }
 }
