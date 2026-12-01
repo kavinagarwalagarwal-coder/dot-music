@@ -108,15 +108,15 @@ object Glass {
     )
 
     /**
-     * The bubble the selected dock tab sits in: a ripple and one hairline, with no fill at all, so
-     * the glass behind it keeps showing the page instead of turning into a white pill.
+     * The bubble the selected dock tab sits in: one drop of glass on top of the bar's own glass. A
+     * whisper of fill and a brighter hairline are enough for it to read as a separate raised lens.
      */
     fun bubble(c: Context): RippleDrawable = RippleDrawable(
         ColorStateList.valueOf(Color.argb(40, 255, 255, 255)),
         GradientDrawable().apply {
-            setColor(Color.TRANSPARENT)
+            setColor(Color.argb(22, 255, 255, 255))
             cornerRadius = dp(c, 999f)
-            setStroke(px(c, 1f).coerceAtLeast(1), withAlpha(Color.WHITE, 46))
+            setStroke(px(c, 1f).coerceAtLeast(1), withAlpha(Color.WHITE, 92))
         },
         null
     )
@@ -235,6 +235,44 @@ object Glass {
         (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt()
     )
+}
+
+/**
+ * The mark a chooser puts beside its options: a hairline ring at rest, one red bead inside the live
+ * one. Drawn rather than styled so it matches the app's own surface instead of the system radio.
+ */
+class DotRadio(context: Context) : View(context) {
+    var on = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = minOf(cx, cy) - Glass.dp(context, 1.4f)
+        if (r <= 0f) return
+        paint.style = Paint.Style.STROKE
+        paint.color = if (on) Glass.RED else Color.argb(76, 255, 255, 255)
+        paint.strokeWidth = Glass.dp(context, if (on) 1.6f else 1.2f)
+        canvas.drawCircle(cx, cy, r, paint)
+        if (on) {
+            paint.style = Paint.Style.FILL
+            paint.color = Glass.RED
+            canvas.drawCircle(cx, cy, r * 0.48f, paint)
+        }
+    }
 }
 
 /**

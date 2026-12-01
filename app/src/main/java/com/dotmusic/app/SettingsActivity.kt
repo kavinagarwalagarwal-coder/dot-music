@@ -316,16 +316,56 @@ class SettingsActivity : Activity() {
         notes[announceRow]?.text = announceNote()
     }
 
-    /** Shows a chooser dialog instead of applying a change immediately. */
+    /**
+     * Shows a chooser instead of applying a change on the tap: the app's own sheet rather than the
+     * system one, so the serif title, the card and the dot label all carry through.
+     */
     private fun chooseOption(title: String, options: Array<String>, checked: Int, onPick: (Int) -> Unit) {
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setSingleChoiceItems(options, checked) { dialog, which ->
-                onPick(which)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+        }
+        card.addView(Glass.display(this, title, 24f).apply {
+            setPadding(0, 0, 0, dp(14f))
+        })
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        options.forEachIndexed { i, label ->
+            val selected = i == checked
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (selected) Glass.panel(this@SettingsActivity, 14f) else Glass.row(this@SettingsActivity)
+                setPadding(dp(14f), 0, dp(14f), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    Glass.tap(this)
+                    dialog.dismiss()
+                    onPick(i)
+                }
+            }
+            row.addView(DotRadio(this@SettingsActivity).apply { on = selected },
+                LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { rightMargin = dp(14f) })
+            row.addView(Glass.text(this@SettingsActivity, label, 16f, if (selected) Glass.INK else Glass.MUTED),
+                LinearLayout.LayoutParams(0, dp(54f), 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+            card.addView(row, LinearLayout.LayoutParams(-1, dp(54f)).apply { bottomMargin = dp(4f) })
+        }
+        card.addView(Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+            gravity = Gravity.END
+            setPadding(dp(14f), dp(12f), dp(14f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Glass.tap(this)
                 dialog.dismiss()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }, LinearLayout.LayoutParams(-1, -2))
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@SettingsActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
     }
 
     private fun chooseYesNo(title: String, current: Boolean, onPick: (Boolean) -> Unit) {

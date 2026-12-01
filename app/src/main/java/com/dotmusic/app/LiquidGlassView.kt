@@ -2,6 +2,12 @@ package com.dotmusic.app
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -20,7 +26,7 @@ import kotlin.math.min
  * layer, so there is no `clipPath` softening the edge into a sticker.
  *
  * Below Android 13, or when a driver refuses the shader, nothing is refracted and this view hides
- * itself, leaving the bar to fall back to the plain capsule surface it had before.
+ * itself; [GlassSheen] still draws the bar's surface, so the capsule never disappears.
  */
 class GlassBackdropView(context: Context) : View(context) {
     /** What sits behind the bar — here, the activity's own backdrop. */
@@ -46,7 +52,7 @@ class GlassBackdropView(context: Context) : View(context) {
      * this the glass shows nothing but its own rim. This multiplies what is actually there — it
      * does not paint anything in, so an empty page still reads as empty glass.
      */
-    var gain = 1.35f
+    var gain = 2.4f
 
     /** Colour of what sits behind the glass: a touch richer than the page. */
     var saturation = 1.2f
@@ -312,5 +318,84 @@ class GlassBackdropView(context: Context) : View(context) {
                 return fragColor * aaAlpha;
             }
         """.trimIndent()
+    }
+}
+
+/**
+ * The lit half of the bar's glass. Refraction can only bend what is behind it, and behind the bar
+ * there is a near-black page, so the lens alone has nothing to show. This sits on top and gives the
+ * capsule its surface: a whisper of white fill that pools at the top, a rim brightest along the
+ * top-left and fading away at the bottom, and one soft specular smear where the light lands.
+ */
+class GlassSheen(context: Context) : View(context) {
+    /** Corner radius in dp; zero or less draws a full capsule. */
+    var cornerDp = 0f
+
+    private val d = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * d
+    }
+    private val specular = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shape = Path()
+    private val edge = Path()
+    private val box = RectF()
+    private val edgeBox = RectF()
+    private var radius = 0f
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val corner = if (cornerDp <= 0f) min(w, h) / 2f else cornerDp * d
+        radius = min(corner, min(w, h) / 2f).coerceAtLeast(1f)
+        box.set(0f, 0f, w.toFloat(), h.toFloat())
+        shape.reset()
+        shape.addRoundRect(box, radius, radius, Path.Direction.CW)
+        // The rim is a centred stroke, so its own path is pulled in by half of it; otherwise the
+        // view's clip eats the outer half and the lit edge turns into a dim smudge.
+        val half = rim.strokeWidth / 2f
+        edgeBox.set(half, half, w - half, h - half)
+        edge.reset()
+        edge.addRoundRect(edgeBox, (radius - half).coerceAtLeast(0f), (radius - half).coerceAtLeast(0f), Path.Direction.CW)
+
+        fill.shader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            intArrayOf(
+                Color.argb(44, 255, 255, 255),
+                Color.argb(14, 255, 255, 255),
+                Color.argb(6, 255, 255, 255)
+            ),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        rim.shader = LinearGradient(
+            0f, 0f, w * 0.55f, h.toFloat(),
+            intArrayOf(
+                Color.argb(150, 255, 255, 255),
+                Color.argb(52, 255, 255, 255),
+                Color.argb(16, 255, 255, 255)
+            ),
+            floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
+        )
+        specular.shader = RadialGradient(
+            w * 0.24f, -h * 0.25f, h * 1.9f,
+            intArrayOf(Color.argb(64, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (radius <= 0f) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        canvas.save()
+        canvas.clipPath(shape)
+        canvas.drawRect(box, fill)
+        canvas.drawCircle(w * 0.24f, -h * 0.25f, h * 1.9f, specular)
+        canvas.restore()
+        canvas.drawPath(edge, rim)
     }
 }

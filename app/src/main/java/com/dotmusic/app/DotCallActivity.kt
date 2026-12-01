@@ -299,7 +299,7 @@ class DotCallActivity : Activity() {
                     background = Glass.panel(this@DotCallActivity, 20f)
                     isClickable = true
                     isFocusable = true
-                    addView(Glass.text(this@DotCallActivity, digit, 18f, Glass.INK))
+                    addView(Glass.text(this@DotCallActivity, digit, 20f, Glass.INK, dot = true, spacing = 0.02f))
                     if (letters.isNotEmpty()) addView(
                         Glass.text(this@DotCallActivity, letters, 7f, Glass.MUTED, dot = true, spacing = 0.12f)
                     )

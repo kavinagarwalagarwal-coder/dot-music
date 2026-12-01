@@ -242,24 +242,27 @@ class DialerActivity : Activity() {
         dock.addView(dockLink(R.drawable.ic_settings, getString(R.string.settings_title)) {
             startActivity(Intent(this@DialerActivity, SettingsActivity::class.java))
         }, dockSlot())
-        // The bar is glass: the backdrop is refracted behind it, and the shader lights the rim
-        // itself, so nothing else is painted on top (see LiquidGlassView.kt).
+        // The bar is glass: the backdrop is refracted behind it, and a lit surface sits on top of
+        // the refraction so the capsule is visible even over the near-black page
+        // (see LiquidGlassView.kt).
         val backdrop = GlassBackdropView(this).apply {
             source = aura
             reachDp = 20f
             bendDp = 22f
             rimDp = 2f
             dispersion = 0.09f
-            gain = 1.35f
+            gain = 2.4f
             softnessDp = 0f
         }
+        val sheen = GlassSheen(this)
         val shell = FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+            addView(sheen, FrameLayout.LayoutParams(-1, -1))
             addView(dock, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
             // Before Android 13 there is no shader to refract with, so the bar keeps the plain
             // capsule it always had instead of losing its surface entirely.
             if (!backdrop.live) {
-                background = Glass.card(this@DialerActivity, 999f, Color.argb(230, 14, 14, 16))
+                background = Glass.card(this@DialerActivity, 999f, Color.argb(200, 14, 14, 16))
             }
         }
         dockHolder = FrameLayout(this).apply {
@@ -572,14 +575,16 @@ class DialerActivity : Activity() {
         isClickable = true
         isFocusable = true
         Motion.press(this, 0.94f)
-        addView(Glass.text(this@DialerActivity, digit, 27f, Glass.INK).apply {
+        // Every number in the app is set in the dot face, so a key reads as part of the same grid
+        // of dots the screen sits on.
+        addView(Glass.text(this@DialerActivity, digit, 30f, Glass.INK, dot = true, spacing = 0.02f).apply {
             gravity = Gravity.CENTER
-            typeface = Glass.light(this@DialerActivity)
+            includeFontPadding = false
         })
-        if (letters.isNotEmpty()) addView(Glass.text(this@DialerActivity, letters, 9f, Glass.MUTED, spacing = 0.08f).apply {
+        if (letters.isNotEmpty()) addView(Glass.text(this@DialerActivity, letters, 9.5f, Glass.MUTED, dot = true, spacing = 0.1f).apply {
             gravity = Gravity.CENTER
         })
-        if (digit == "1") addView(Glass.text(this@DialerActivity, "VM", 9f, Glass.MUTED, spacing = 0.08f).apply {
+        if (digit == "1") addView(Glass.text(this@DialerActivity, "VM", 9.5f, Glass.MUTED, dot = true, spacing = 0.1f).apply {
             gravity = Gravity.CENTER
         })
         setOnClickListener {
@@ -609,6 +614,7 @@ class DialerActivity : Activity() {
         val text = number.toString()
         display.text = if (text.isEmpty()) getString(R.string.enter_number) else text
         display.setTextColor(if (text.isEmpty()) Glass.DIM else Glass.INK)
+        display.typeface = if (text.isEmpty()) Glass.light(this) else Glass.doto(this)
         callButton.alpha = if (text.isEmpty()) 0.5f else 1f
         activeMatch = null
         showMatched("")
