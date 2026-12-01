@@ -6,9 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -50,6 +48,12 @@ class DotCallActivity : Activity() {
     private lateinit var recordShell: View
     private lateinit var ticker: TextView
     private lateinit var eraseDigit: TextView
+    private lateinit var recRow: LinearLayout
+    private lateinit var recLabel: TextView
+    private lateinit var recStrip: RecordTicker
+    private lateinit var waitingRow: LinearLayout
+    private lateinit var waitingLabel: TextView
+    private lateinit var routeSlot: View
     private lateinit var farewell: LinearLayout
     private lateinit var farewellTitle: TextView
     private lateinit var farewellNote: TextView
@@ -65,16 +69,12 @@ class DotCallActivity : Activity() {
     private var number = ""
     private var muteOn: Boolean? = null
     private var routeShown = -1
+    private var routeVisible: Boolean? = null
     private var holdOn: Boolean? = null
     private var connectedSeconds = 0L
-    private var recordSaved = false
-    private var savedKnown = false
-    private var recordingAtEnd = false
-    private var recorderKicked = false
-    private var farewellShown = false
+    private var secondsKey = ""
+    private val endState = EndCardState()
     private var finished = false
-    private var fallbackArt: Bitmap? = null
-    private var fallbackTitle = ""
     private var name: String? = null
     private var art: Bitmap? = null
     private var lookedUp = ""
@@ -127,7 +127,8 @@ class DotCallActivity : Activity() {
 
     private fun buildUi(): View {
         root = FrameLayout(this)
-        aura = AuraBackdrop(this)
+        // No dot grid behind a call: the portrait is the only dot picture on this screen.
+        aura = AuraBackdrop(this, grid = false)
         root.addView(aura, FrameLayout.LayoutParams(-1, -1))
 
         record = DotRecord(this).apply {
@@ -135,6 +136,7 @@ class DotCallActivity : Activity() {
             bottomReserve = dp(250f).toFloat()
             accent = Glass.RED
             mono = Store.whiteDots(this@DotCallActivity)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         root.addView(record, FrameLayout.LayoutParams(-1, -1))
 
@@ -162,6 +164,22 @@ class DotCallActivity : Activity() {
             setPadding(dp(10f), dp(12f), dp(10f), dp(12f))
         }
 
+        // The recording's own clock, in dots, while a file is being written.
+        recRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), 0, dp(10f), 0)
+            visibility = View.GONE
+        }
+        recLabel = Glass.text(this, "", 9f, Glass.RED, dot = true, spacing = 0.14f).apply {
+            minWidth = dp(64f)
+            maxLines = 1
+        }
+        recStrip = RecordTicker(this)
+        recRow.addView(recLabel, LinearLayout.LayoutParams(-2, dp(16f)))
+        recRow.addView(recStrip, LinearLayout.LayoutParams(0, dp(10f), 1f).apply { leftMargin = dp(10f) })
+        panel.addView(recRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8f) })
+
         activeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         mute = circle(getString(R.string.mute)) {
             DotInCallService.service?.setMuted(!DotInCallService.muted)
@@ -176,7 +194,8 @@ class DotCallActivity : Activity() {
         // not a state of the line, so it sits on its own above the panel instead of in this row.
         activeRow.addView(slot(mute), LinearLayout.LayoutParams(0, -2, 1f))
         activeRow.addView(slot(dialpad), LinearLayout.LayoutParams(0, -2, 1f))
-        activeRow.addView(slot(routeButton), LinearLayout.LayoutParams(0, -2, 1f))
+        routeSlot = slot(routeButton)
+        activeRow.addView(routeSlot, LinearLayout.LayoutParams(0, -2, 1f))
         activeRow.addView(slot(hold), LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(activeRow, LinearLayout.LayoutParams(-1, -2))
 
@@ -214,8 +233,34 @@ class DotCallActivity : Activity() {
             gravity = Gravity.END
             addView(recordButton, LinearLayout.LayoutParams(dp(46f), dp(46f)))
         }
+        // A second line gets its own strip above the call: who it is, and what can be done with it.
+        waitingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Glass.panel(this@DotCallActivity, 999f)
+            setPadding(dp(14f), 0, dp(6f), 0)
+            visibility = View.GONE
+        }
+        waitingLabel = Glass.text(this, "", 9f, Glass.MUTED, dot = true, spacing = 0.14f).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        waitingRow.addView(
+            waitingLabel,
+            LinearLayout.LayoutParams(0, dp(38f), 1f).apply { gravity = Gravity.CENTER_VERTICAL }
+        )
+        waitingRow.addView(
+            smallChip(getString(R.string.swap)) { swapCalls() },
+            LinearLayout.LayoutParams(dp(62f), dp(28f)).apply { setMargins(dp(4f), 0, 0, 0) }
+        )
+        waitingRow.addView(
+            smallChip(getString(R.string.merge)) { mergeCalls() },
+            LinearLayout.LayoutParams(dp(66f), dp(28f)).apply { setMargins(dp(4f), 0, dp(2f), 0) }
+        )
+
         val deck = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(waitingRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8f) })
             addView(recordShell, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8f) })
             addView(panel, LinearLayout.LayoutParams(-1, -2))
         }
@@ -227,6 +272,9 @@ class DotCallActivity : Activity() {
             setMargins(dp(12f), 0, dp(12f), 0)
         })
         root.addView(bottom, FrameLayout.LayoutParams(-1, -1))
+
+        // The portrait stops clear of the deck by measuring it, not by a stale 250dp guess.
+        deck.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> syncRecordReserve(view) }
 
         farewell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -266,6 +314,7 @@ class DotCallActivity : Activity() {
             topBar.requestLayout()
             deck.requestLayout()
             keypad.requestLayout()
+            syncRecordReserve(deck)
             insets
         }
         return root
@@ -398,7 +447,7 @@ class DotCallActivity : Activity() {
         } else {
             // The service may not have the recorder open yet, so the ask itself is latched: a
             // recording begun in the call's last second still gets its outcome on the end card.
-            recorderKicked = true
+            endState.asked()
             CallRecorderService.start(this)
         }
     }
@@ -410,16 +459,12 @@ class DotCallActivity : Activity() {
         val saved = intent.getBooleanExtra(CallRecorderService.EXTRA_SAVED, false)
         val both = intent.getBooleanExtra(CallRecorderService.EXTRA_TWO_SIDED, false)
         recordOn = running
-        recorderKicked = false
         if (running) {
-            // A file has begun: the last outcome no longer describes what is being written now,
-            // and the call now has a recording of its own whether or not a tick has run since.
-            recordingAtEnd = true
-            savedKnown = false
-            recordSaved = false
+            // A file has begun: the call has a recording of its own from here, whatever the last
+            // one said and whether or not a tick has run since.
+            endState.started()
         } else {
-            savedKnown = true
-            if (saved) recordSaved = true
+            endState.stopped(saved)
             // The card may already be up: name the file now, or stop lingering on a failure.
             settleCard(saved)
         }
@@ -466,6 +511,8 @@ class DotCallActivity : Activity() {
         val fade = if (open) 0.45f else 1f
         if (::record.isInitialized) {
             record.touchable = !open
+            // A covered portrait needs no frames.
+            record.paused = open
             record.animate().scaleX(shrink).scaleY(shrink).alpha(fade)
                 .setDuration(260).setInterpolator(Motion.out).start()
         }
@@ -504,10 +551,9 @@ class DotCallActivity : Activity() {
             name = null
             art = null
             lookedUp = ""
-            recordingAtEnd = false
-            recorderKicked = false
-            savedKnown = false
-            recordSaved = false
+            connectedSeconds = 0L
+            secondsKey = ""
+            endState.reset()
             lookUp(handle)
         }
 
@@ -515,9 +561,15 @@ class DotCallActivity : Activity() {
         val incoming = callState == Call.STATE_RINGING
         val active = callState == Call.STATE_ACTIVE
         val held = callState == Call.STATE_HOLDING
-        if ((active || held) && call.details.connectTimeMillis > 0) {
+        // The clock belongs to the call in front of you: a second line starts its own count.
+        val key = "${System.identityHashCode(call)}|${call.details.connectTimeMillis}"
+        if (call.details.connectTimeMillis > 0) {
             connectedSeconds = ((System.currentTimeMillis() - call.details.connectTimeMillis) / 1000L)
                 .coerceAtLeast(0L)
+            secondsKey = key
+        } else if (secondsKey != key) {
+            connectedSeconds = 0L
+            secondsKey = key
         }
         val stateText = when {
             incoming -> getString(R.string.incoming)
@@ -533,6 +585,8 @@ class DotCallActivity : Activity() {
 
         val title = name?.takeIf { it.isNotBlank() } ?: number.ifBlank { getString(R.string.unknown_caller) }
         if (incoming) announce(title)
+        // The portrait is drawn, so its state and length are said rather than shown.
+        record.contentDescription = getString(R.string.call_portrait, title, stateText)
         val accent = when {
             held -> Glass.AMBER
             active || incoming -> Glass.RED
@@ -562,24 +616,37 @@ class DotCallActivity : Activity() {
         }.uppercase()
         // Backgrounds are only rebuilt when the state actually flips, not once a second.
         if (muteOn != muted) {
+            val first = muteOn == null
             muteOn = muted
             paint(mute, muted, getString(R.string.unmute), getString(R.string.mute))
+            if (!first) mute.announceForAccessibility(mute.contentDescription)
         }
         if (routeShown != route) {
+            val first = routeShown == -1
             routeShown = route
             paintRoute(route)
+            if (!first) {
+                // The route can move without a tap (a headset, Bluetooth), so say where it went.
+                routeButton.announceForAccessibility(routeButton.contentDescription)
+                if (Store.hapticsEnabled(this)) {
+                    routeButton.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+            }
         }
         if (holdOn != held) {
+            val first = holdOn == null
             holdOn = held
             paint(hold, held, getString(R.string.unhold), getString(R.string.hold))
+            if (!first) hold.announceForAccessibility(hold.contentDescription)
         }
         // Only offer a route switch when the phone actually has somewhere else to send the sound.
-        routeButton.visibility = if (availableRoutes().size <= 1) View.GONE else View.VISIBLE
+        showControl(routeSlot, availableRoutes().size > 1)
 
         ringingRow.visibility = if (incoming) View.VISIBLE else View.GONE
         activeRow.visibility = if (incoming) View.GONE else View.VISIBLE
         end.visibility = if (incoming) View.GONE else View.VISIBLE
         recordShell.visibility = if (incoming || padOpen) View.GONE else View.VISIBLE
+        paintWaiting()
 
         // A ringtone is in the phone's output mix, so while it rings the grid and the ring ride the
         // visualizer. Call voices are not in that mix at all — the platform keeps them on the call
@@ -590,7 +657,11 @@ class DotCallActivity : Activity() {
             beat?.stop()
             beat = null
             if (incoming) {
-                beat = RingBeat(aura.matrix, ::hear, steady = { record.beat() }).also { it.start(this) }
+                beat = RingBeat(
+                    if (aura.hasGrid) aura.matrix else null,
+                    ::hear,
+                    steady = { record.beat() }
+                ).also { it.start(this) }
             }
         }
         if (!CallRecorder.active && !beatRinging) record.quiet()
@@ -605,6 +676,7 @@ class DotCallActivity : Activity() {
             recordOn = rec
             paintRecord(rec)
         }
+        paintRecording(rec)
     }
 
     /** The call's own audio, handed to the record so its ring follows the voices. */
@@ -632,6 +704,7 @@ class DotCallActivity : Activity() {
         button.text = (if (on) onLabel else offLabel).uppercase()
         button.background = if (on) Glass.fill(this, Color.WHITE, 999f) else Glass.panel(this, 999f)
         button.setTextColor(if (on) Glass.BG else Glass.INK)
+        button.contentDescription = offLabel + ", " + getString(if (on) R.string.setting_on else R.string.setting_off)
         rails[button]?.visibility = if (on) View.VISIBLE else View.INVISIBLE
     }
 
@@ -655,6 +728,109 @@ class DotCallActivity : Activity() {
             topMargin = dp(8f)
         })
         return column
+    }
+
+    /** A small pill inside another card: a secondary action, not the call's own control. */
+    private fun smallChip(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label.uppercase()
+        typeface = Glass.doto(this@DotCallActivity)
+        textSize = 8f
+        letterSpacing = 0.06f
+        gravity = Gravity.CENTER
+        // The dot face is wide: SWAP and MERGE fit themselves rather than losing a letter.
+        setAutoSizeTextTypeUniformWithConfiguration(
+            6, 8, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+        )
+        setPadding(dp(4f), 0, dp(4f), 0)
+        setTextColor(Glass.INK)
+        background = Glass.fill(this@DotCallActivity, Glass.blend(Glass.CARD, Color.WHITE, 0.18f), 999f)
+        isClickable = true
+        isFocusable = true
+        contentDescription = label
+        Motion.press(this, 0.94f)
+        setOnClickListener { Glass.tap(this); action() }
+    }
+
+    /** Fades a control in or out when the phone gains or loses the thing it switches. */
+    private fun showControl(target: View, show: Boolean) {
+        if (routeVisible == show) return
+        val first = routeVisible == null
+        routeVisible = show
+        target.animate().cancel()
+        if (first) {
+            target.visibility = if (show) View.VISIBLE else View.GONE
+            return
+        }
+        if (show) {
+            target.visibility = View.VISIBLE
+            target.alpha = 0f
+            target.scaleX = 0.9f
+            target.scaleY = 0.9f
+            target.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(200).setInterpolator(Motion.out).start()
+        } else {
+            target.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f)
+                .setDuration(160).setInterpolator(Motion.out)
+                .withEndAction { if (routeVisible == false) target.visibility = View.GONE }
+                .start()
+        }
+    }
+
+    /** The recording's clock and its dotted length, shown only while a file is being written. */
+    private fun paintRecording(on: Boolean) {
+        if (!on) {
+            if (recRow.visibility != View.GONE) recRow.visibility = View.GONE
+            return
+        }
+        if (recRow.visibility != View.VISIBLE) recRow.visibility = View.VISIBLE
+        val secs = CallRecorder.elapsedSeconds()
+        recLabel.text = getString(R.string.rec_ticker, clock(secs)).uppercase()
+        recStrip.seconds = secs
+    }
+
+    /** The other line: whose it is, and the two things that can be done with it. */
+    private fun paintWaiting() {
+        val other = otherCall()
+        if (other == null) {
+            if (waitingRow.visibility != View.GONE) waitingRow.visibility = View.GONE
+            return
+        }
+        val line = other.details.handle?.schemeSpecificPart.orEmpty().ifBlank { getString(R.string.other_call) }
+        waitingLabel.text = "${getString(R.string.other_call)} · $line".uppercase()
+        waitingRow.contentDescription = waitingLabel.text
+        if (waitingRow.visibility != View.VISIBLE) {
+            waitingRow.visibility = View.VISIBLE
+            Motion.enter(waitingRow, 0, 10f)
+        }
+    }
+
+    /** The call waiting behind this one, if telecom is holding a second line. */
+    private fun otherCall(): Call? {
+        val holding = DotInCallService.service?.callList() ?: return null
+        val current = DotInCallService.currentCall
+        return holding.firstOrNull { it !== current }
+    }
+
+    private fun swapCalls() {
+        val current = DotInCallService.currentCall ?: return
+        val other = otherCall() ?: return
+        if (current.state == Call.STATE_ACTIVE) runCatching { current.hold() }
+        runCatching { other.unhold() }
+    }
+
+    private fun mergeCalls() {
+        val current = DotInCallService.currentCall ?: return
+        val other = otherCall() ?: return
+        runCatching { current.conference(other) }
+    }
+
+    /** The portrait stops clear of the deck: its measured height plus the bar and inset under it. */
+    private fun syncRecordReserve(deck: View) {
+        if (!::record.isInitialized || deck.height <= 0) return
+        val reserve = deck.height + bottomInset + dp(12f)
+        if (record.bottomReserve.toInt() == reserve) return
+        record.bottomReserve = reserve.toFloat()
+        record.relayout()
     }
 
     /** The routes this phone offers, in the order the button cycles them. */
@@ -707,9 +883,8 @@ class DotCallActivity : Activity() {
     private fun endCallCard() {
         finished = true
         handler.removeCallbacks(tick)
-        // Latch the recording from the line's real state, not from the last one-second tick: a
-        // recording started in the final second, or a service still opening its file, counts.
-        recordingAtEnd = recordingAtEnd || recorderKicked || CallRecorder.active
+        // Latch the recording from the line's real state, not from the last one-second tick.
+        endState.ended(CallRecorder.active)
         keypad.visibility = View.GONE
         record.waits = false
         record.touchable = false
@@ -722,11 +897,11 @@ class DotCallActivity : Activity() {
 
     /** The card appears at once with the call's length; a recording is named when it lands. */
     private fun showFarewell() {
-        if (farewellShown) return
-        farewellShown = true
+        if (endState.shown) return
+        endState.markShown()
         handler.removeCallbacks(closeCard)
         farewellTitle.text = if (connectedSeconds > 0) clock(connectedSeconds) else getString(R.string.ended).uppercase()
-        if (recordSaved) showRecordedNote(animate = false) else farewellNote.visibility = View.GONE
+        if (endState.saved) showRecordedNote(animate = false) else farewellNote.visibility = View.GONE
         farewell.visibility = View.VISIBLE
         farewell.alpha = 0f
         farewell.scaleX = 0.94f
@@ -735,12 +910,12 @@ class DotCallActivity : Activity() {
             .setDuration(260).setInterpolator(Motion.spring).start()
         // While a file is still being written the card stays a little longer; it never waits to
         // appear, and if the recorder answers late the note is added and the card holds again.
-        handler.postDelayed(closeCard, if (recordingAtEnd && !savedKnown) RECORDER_WAIT_MS else CARD_MS)
+        handler.postDelayed(closeCard, if (endState.waiting()) RECORDER_WAIT_MS else CARD_MS)
     }
 
     /** The recorder answered after the card was already up: add the note and hold it a beat. */
     private fun settleCard(saved: Boolean) {
-        if (!farewellShown) return
+        if (!endState.shown) return
         handler.removeCallbacks(closeCard)
         if (saved) showRecordedNote(animate = true)
         handler.postDelayed(closeCard, CARD_MS)
@@ -761,31 +936,9 @@ class DotCallActivity : Activity() {
             .setDuration(220).setInterpolator(Motion.out).start()
     }
 
-    /** No photo: the same dot portrait the lists draw, so a person looks the same everywhere. */
-    private fun initialArt(title: String): Bitmap {
-        fallbackArt?.let { if (fallbackTitle == title) return it }
-        fallbackTitle = title
-        val size = 512
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = size * 0.012f
-            color = Glass.withAlpha(Color.WHITE, 60)
-        }
-        canvas.drawCircle(size / 2f, size / 2f, size * 0.44f, ring)
-        val letter = title.trim().firstOrNull()?.uppercase().orEmpty().ifEmpty { "#" }
-        val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Glass.doto(this@DotCallActivity)
-            textSize = size * 0.5f
-            color = Glass.withAlpha(Glass.BLUE, 235)
-            textAlign = Paint.Align.CENTER
-        }
-        val metrics = glyph.fontMetrics
-        canvas.drawText(letter, size / 2f, size / 2f - (metrics.ascent + metrics.descent) / 2f, glyph)
-        fallbackArt = out
-        return out
-    }
+    /** No photo: the same face the lists draw, from the same source. */
+    private fun initialArt(title: String): Bitmap =
+        ContactPhotos.initialSource(this, title, mono = Store.whiteDots(this))
 
     private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)
 
@@ -832,7 +985,7 @@ class DotCallActivity : Activity() {
 
     /** Touches anywhere on the call screen move the grid, the same as the dialer. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (::aura.isInitialized) aura.matrix.track(ev)
+        if (::aura.isInitialized && aura.hasGrid) aura.matrix.track(ev)
         return super.dispatchTouchEvent(ev)
     }
 
@@ -849,7 +1002,7 @@ class DotCallActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Glass.tapListener = { view ->
-            if (::aura.isInitialized) aura.matrix.rippleFrom(view)
+            if (::aura.isInitialized && aura.hasGrid) aura.matrix.rippleFrom(view)
             if (::record.isInitialized) record.beat()
         }
     }

@@ -114,6 +114,11 @@
     <string name="muted">Muted</string>
     <string name="answer_or_decline">Answer or decline</string>
     <string name="tap_to_return">Tap to return to your call</string>
+    <string name="swap">Swap</string>
+    <string name="merge">Merge</string>
+    <string name="other_call">Other line</string>
+    <string name="rec_ticker">Rec %1$s</string>
+    <string name="call_portrait">%1$s, %2$s</string>
     <string name="record">Record</string>
     <string name="stop_recording">Stop</string>
     <string name="recording_started">Recording this call</string>

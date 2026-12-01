@@ -38,6 +38,18 @@ object CallRecorder {
     var twoSided = false
         private set
 
+    /** When the recorder actually began writing, 0 while nothing is recorded. */
+    @Volatile
+    var startedAt = 0L
+        private set
+
+    /** How long the file being written has been running, for the call screen's recording strip. */
+    fun elapsedSeconds(): Long {
+        val from = startedAt
+        if (from <= 0L) return 0L
+        return ((System.currentTimeMillis() - from) / 1000L).coerceAtLeast(0L)
+    }
+
     /**
      * Loudness of the audio actually going into the file, 0..1, on the main thread. This is the
      * call's own stream rather than the media output mix — which carries the ringtone but never the
@@ -73,6 +85,7 @@ object CallRecorder {
         }
         val app = c.applicationContext
         active = true
+        startedAt = 0L
         twoSided = false
         cancelled = false
         Thread {
@@ -112,6 +125,7 @@ object CallRecorder {
                     target = file
                 }
                 twoSided = both
+                startedAt = System.currentTimeMillis()
                 return file
             }
             if (ok) runCatching { r.stop() }
@@ -158,6 +172,7 @@ object CallRecorder {
             held
         }
         active = false
+        startedAt = 0L
         twoSided = false
         if (r == null && file == null) {
             done(null)

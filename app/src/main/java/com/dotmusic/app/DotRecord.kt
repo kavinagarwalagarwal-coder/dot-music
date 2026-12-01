@@ -127,6 +127,20 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
             invalidate()
         }
 
+    /**
+     * Frames stop while nothing on screen needs them: the keypad sheet covering the portrait, or a
+     * window that has gone invisible. The picture stays correct, it just stops being rebuilt.
+     */
+    var paused = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) stopFrames() else {
+                last = 0L
+                ensureFrames()
+            }
+        }
+
     // ---------------------------------------------------------------- touch
 
     private var pressing = false
@@ -317,20 +331,44 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         super.onAttachedToWindow()
         running = true
         last = 0L
-        Choreographer.getInstance().postFrameCallback(this)
+        ensureFrames()
     }
 
     override fun onDetachedFromWindow() {
         running = false
-        Choreographer.getInstance().removeFrameCallback(this)
+        stopFrames()
         super.onDetachedFromWindow()
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) {
+            last = 0L
+            ensureFrames()
+        } else {
+            stopFrames()
+        }
+    }
+
+    private var posted = false
+
+    private fun ensureFrames() {
+        if (posted || !running || paused) return
+        posted = true
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun stopFrames() {
+        Choreographer.getInstance().removeFrameCallback(this)
+        posted = false
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
-        if (!running) return
+        posted = false
+        if (!running || paused) return
         advanceFrame(frameTimeNanos)
         invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
+        ensureFrames()
     }
 
     /** Advance one frame without a window, for hosts that draw their own canvas. */
@@ -698,5 +736,48 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         if (f <= 0f) return a
         if (f >= 1f) return b
         return Glass.blend(a, b, f)
+    }
+}
+
+/**
+ * A recording's length as a row of dots: one lights for every two seconds of the current minute,
+ * the newest in the accent, so a long recording has a visible shape while it is still being
+ * written instead of only a count in the corner.
+ */
+class RecordTicker(context: Context) : View(context) {
+    /** Seconds recorded so far; the strip rolls over each minute. */
+    var seconds = 0L
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    var accent = Glass.RED
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val dots = 30
+        val gap = width.toFloat() / dots
+        if (gap <= 0f) return
+        val radius = minOf(gap * 0.32f, height * 0.32f)
+        val lit = ((seconds % 60L).toInt() / 2).coerceIn(0, dots)
+        for (i in 0 until dots) {
+            val head = i == lit - 1
+            paint.color = if (head) accent else Color.WHITE
+            paint.alpha = when {
+                head -> 235
+                i < lit -> 150
+                else -> 40
+            }
+            canvas.drawCircle((i + .5f) * gap, height / 2f, if (head) radius * 1.35f else radius, paint)
+        }
     }
 }

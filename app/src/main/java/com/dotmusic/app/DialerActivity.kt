@@ -1109,27 +1109,8 @@ class DialerActivity : Activity() {
                 return dots
             }
         }
-        return initialAvatar(name.trim().firstOrNull()?.uppercase().orEmpty().ifEmpty { "#" }, sizePx, Glass.BLUE)
-    }
-
-    private fun initialAvatar(letter: String, sizePx: Int, tint: Int): Bitmap {
-        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = density
-            color = Glass.withAlpha(Color.WHITE, 52)
-        }
-        canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx * 0.46f, ring)
-        val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Glass.doto(this@DialerActivity)
-            textSize = sizePx * 0.42f
-            color = Glass.withAlpha(tint, 235)
-            textAlign = Paint.Align.CENTER
-        }
-        val metrics = glyph.fontMetrics
-        canvas.drawText(letter, sizePx / 2f, sizePx / 2f - (metrics.ascent + metrics.descent) / 2f, glyph)
-        return out
+        // The same initial the call screen's record draws, from the same source.
+        return ContactPhotos.initial(this, key, name, sizePx, mono)
     }
 
     private fun prompt(title: String, note: String, onAsk: () -> Unit): View {

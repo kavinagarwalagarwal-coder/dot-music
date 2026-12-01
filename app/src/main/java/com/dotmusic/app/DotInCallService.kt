@@ -73,6 +73,9 @@ class DotInCallService : InCallService() {
         broadcastCallChanged()
     }
 
+    /** Every call telecom is holding for us, oldest first, so a second line can be reached. */
+    fun callList(): List<Call> = calls.toList()
+
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)

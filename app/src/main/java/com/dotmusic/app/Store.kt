@@ -3,6 +3,9 @@ package com.dotmusic.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import java.io.File
 
 /** Everything the phone remembers: the tour, the dot style, stars, and the contact photos. */
@@ -191,4 +194,43 @@ object ContactPhotos {
     /** A dot disc drawn from a bitmap that isn't stored (an address-book photo, say). */
     fun dotsOf(source: Bitmap, sizePx: Int, mono: Boolean = false, disc: Boolean = true): Bitmap =
         DotArt.cover(source, n = 19, size = sizePx, mono = mono, disc = disc)
+
+    /**
+     * The face of someone with no photo: their initial in the dot face inside a hairline ring.
+     * Every screen starts from this same source, so the person looks the same in a list and on the
+     * call screen instead of each screen inventing its own placeholder.
+     */
+    fun initialSource(c: Context, label: String, sizePx: Int = 256, mono: Boolean = false): Bitmap {
+        val letter = label.trim().firstOrNull()?.uppercase().orEmpty().ifEmpty { "#" }
+        val cacheKey = "initial-src|$letter|$sizePx|$mono"
+        cache.get(cacheKey)?.let { return it }
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = sizePx * 0.012f
+            color = Glass.withAlpha(Color.WHITE, 60)
+        }
+        canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx * 0.44f, ring)
+        val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Glass.doto(c)
+            textSize = sizePx * 0.5f
+            color = if (mono) Color.WHITE else Glass.withAlpha(Glass.BLUE, 235)
+            textAlign = Paint.Align.CENTER
+        }
+        val metrics = glyph.fontMetrics
+        canvas.drawText(letter, sizePx / 2f, sizePx / 2f - (metrics.ascent + metrics.descent) / 2f, glyph)
+        cache.put(cacheKey, out)
+        return out
+    }
+
+    /** The initial as the dot disc the lists draw for a face. */
+    fun initial(c: Context, key: String, label: String, sizePx: Int, mono: Boolean = false): Bitmap {
+        val round = Store.facesRound(c)
+        val cacheKey = "initial|$key|$label|$sizePx|$mono|$round"
+        cache.get(cacheKey)?.let { return it }
+        val art = DotArt.cover(initialSource(c, label, mono = mono), n = 19, size = sizePx, mono = mono, disc = round)
+        cache.put(cacheKey, art)
+        return art
+    }
 }

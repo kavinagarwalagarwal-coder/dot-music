@@ -290,9 +290,12 @@ class DotRadio(context: Context) : View(context) {
  * and it draws two soft gradient circles at 30 fps: the surface feels alive without a blur, a
  * texture or a single allocation per frame.
  */
-class AuraBackdrop(context: Context) : FrameLayout(context) {
+class AuraBackdrop(context: Context, grid: Boolean = true) : FrameLayout(context) {
     /** The grid on top: still at rest, alive under a finger. */
     val matrix: DotMatrix
+
+    /** Whether the grid is part of this backdrop; the call screen shows only its own portrait. */
+    val hasGrid = grid
 
     init {
         isClickable = false
@@ -300,7 +303,7 @@ class AuraBackdrop(context: Context) : FrameLayout(context) {
         addView(AuraField(context), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(AuraGlow(context), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         matrix = DotMatrix(context)
-        addView(matrix, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (grid) addView(matrix, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 }
 
