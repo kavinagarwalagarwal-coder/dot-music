@@ -605,6 +605,8 @@ class DotCallActivity : Activity() {
         // The record owns the call's length: a minute ring of dots, not a second clock.
         record.seconds = if (active || held) connectedSeconds else 0L
         record.waits = callState == Call.STATE_DIALING || callState == Call.STATE_CONNECTING
+        // Placing a call builds the record: the dots arrive ring by ring as the line is set up.
+        record.building = callState == Call.STATE_DIALING || callState == Call.STATE_CONNECTING
 
         val muted = DotInCallService.muted
         val route = DotInCallService.route
