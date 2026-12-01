@@ -131,6 +131,12 @@ object Glass {
         null
     )
 
+    /** One solid dot: the state rail under a call control. */
+    fun bead(color: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        setShape(GradientDrawable.OVAL)
+    }
+
     /** A small rounded chip: a value, a glyph, a state. */
     fun chip(c: Context, tint: Int = Color.WHITE, radius: Float = 12f): GradientDrawable =
         GradientDrawable().apply {

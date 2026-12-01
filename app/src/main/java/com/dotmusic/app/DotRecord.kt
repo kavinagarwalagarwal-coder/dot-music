@@ -94,10 +94,29 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
         ripple(cx, cy, strength.coerceIn(0.2f, 1f))
     }
 
-    /** The line under the title: the call state and timer. */
+    /** The line under the title: the call's states, never the clock that is already on screen. */
     var subtitle: String? = null
     var topReserve = 0f
     var bottomReserve = 0f
+
+    /**
+     * Seconds into the call. A minute ring of sixty dots hugs the disc, one lit per second, so the
+     * length of the call is something you can see rather than read.
+     */
+    var seconds = 0L
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    /** The line is still being set up: three dots walk under the name instead of a word. */
+    var waits = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
 
     private var art: Bitmap? = null
     private var width = 0
@@ -166,6 +185,14 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
     private var glowColor = 0
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(178, 255, 255, 255)
+        textAlign = Paint.Align.CENTER
+        typeface = runCatching {
+            Typeface.Builder(context.assets, "fonts/Doto.ttf")
+                .setFontVariationSettings("'wght' 800, 'ROND' 100").build()
+        }.getOrDefault(Typeface.MONOSPACE)
+    }
+    private val dialLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(168, 255, 255, 255)
         textAlign = Paint.Align.CENTER
         typeface = runCatching {
             Typeface.Builder(context.assets, "fonts/Doto.ttf")
@@ -443,9 +470,42 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
     fun render(canvas: Canvas) {
         drawGlow(canvas)
         drawRing(canvas)
+        drawDial(canvas)
         drawRecord(canvas)
         if (showTitle) drawTitle(canvas)
         if (showInfo) drawInfo(canvas)
+    }
+
+    /**
+     * The minute dial: sixty dots just off the disc's edge. Elapsed seconds are lit, the second the
+     * call is in is the accent, and each whole minute adds a count outside the ring.
+     */
+    private fun drawDial(canvas: Canvas) {
+        if (!showInfo) return
+        val r = discRadius + dp(7f)
+        // A whole minute lights the full ring for that second instead of blanking it.
+        val into = if (seconds > 0 && seconds % 60L == 0L) 60 else (seconds % 60L).toInt()
+        val minutes = (seconds / 60L).toInt()
+        val step = 2f * PI.toFloat() / 60f
+        for (i in 0 until 60) {
+            val a = i * step - PI.toFloat() / 2f
+            val head = seconds > 0 && i == into - 1
+            val lit = seconds > 0 && i < into
+            dot.color = if (head) accent else Color.WHITE
+            dot.alpha = when {
+                head -> 240
+                lit -> 155
+                else -> 34
+            }
+            canvas.drawCircle(
+                cx + r * cos(a), cy + r * sin(a),
+                if (head) dp(2.3f) else dp(1.6f), dot
+            )
+        }
+        if (minutes > 0) {
+            dialLabel.textSize = dp(11f)
+            canvas.drawText("$minutes×", cx, cy + r + dp(22f), dialLabel)
+        }
     }
 
     private fun drawGlow(canvas: Canvas) {
@@ -532,6 +592,16 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
     }
 
     private fun drawInfo(canvas: Canvas) {
+        if (waits) {
+            // Three dots on a slow wave: the line exists, it just isn't up yet.
+            for (i in 0 until 3) {
+                val wave = sin(t * 2.6f - i * 0.7f) * 0.5f + 0.5f
+                dot.color = Color.WHITE
+                dot.alpha = (44 + 190 * wave).toInt().coerceIn(0, 255)
+                canvas.drawCircle(width / 2f + (i - 1) * dp(15f), infoY - dp(5f), dp(2.4f), dot)
+            }
+            return
+        }
         canvas.drawText((subtitle ?: "").uppercase(), width / 2f, infoY, label)
     }
 

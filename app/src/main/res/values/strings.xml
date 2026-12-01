@@ -98,6 +98,16 @@
     <string name="mute">Mute</string>
     <string name="unmute">Unmute</string>
     <string name="speaker">Speaker</string>
+    <string name="earpiece">Earpiece</string>
+    <string name="bluetooth">Bluetooth</string>
+    <string name="headset">Headset</string>
+    <string name="audio_route">Audio route</string>
+    <string name="route_earpiece">Ear</string>
+    <string name="route_speaker">Spkr</string>
+    <string name="route_bluetooth">BT</string>
+    <string name="route_headset">Wire</string>
+    <string name="record_short">Rec</string>
+    <string name="recorded_call">Recorded</string>
     <string name="hold">Hold</string>
     <string name="unhold">Unhold</string>
     <string name="keypad">Keypad</string>

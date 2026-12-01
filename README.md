@@ -19,7 +19,7 @@ Every picture is drawn the way the app has always drawn things: the image is sam
 ## The call screen
 
 - **Answer or decline** with the two glass pills on an incoming call.
-- **Mute**, **keypad**, **speaker** and **hold** are round glass buttons that light up white when they're on; **end call** sits underneath in red.
+- **Mute**, **keypad**, **route** and **hold** are round glass buttons with a rail under them that lights when their state is on; **record** floats above the panel, and **end call** sits underneath in red. The route button names where the sound is going (earpiece, speaker, Bluetooth, headset) and cycles the routes the phone offers.
 - **Hold** puts the line on hold and settles the record; the status chip turns amber.
 - **Keypad** slides up an in-call dial pad that sends real DTMF tones, for phone menus and extensions.
 - The timer runs under the name, and the row of dots beneath it lights one more dot for every minute of the call.

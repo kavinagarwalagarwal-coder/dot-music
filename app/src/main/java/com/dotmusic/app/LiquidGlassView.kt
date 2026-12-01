@@ -13,6 +13,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.view.View
+import android.widget.LinearLayout
 import kotlin.math.min
 
 /**
@@ -322,16 +323,13 @@ class GlassBackdropView(context: Context) : View(context) {
 }
 
 /**
- * The lit half of the bar's glass. Refraction can only bend what is behind it, and behind the bar
- * there is a near-black page, so the lens alone has nothing to show. This sits on top and gives the
- * capsule its surface: a whisper of white fill that pools at the top, a rim brightest along the
- * top-left and fading away at the bottom, and one soft specular smear where the light lands.
+ * The lit half of a glass surface. Refraction can only bend what is behind it, and behind the bar
+ * there is a near-black page, so the lens alone has nothing to show. This paints the surface
+ * itself: a whisper of white fill that pools at the top, a rim brightest along the top-left and
+ * fading away at the bottom, and one soft specular smear where the light lands.
  */
-class GlassSheen(context: Context) : View(context) {
-    /** Corner radius in dp; zero or less draws a full capsule. */
-    var cornerDp = 0f
-
-    private val d = resources.displayMetrics.density
+internal class GlassSurface(context: Context) {
+    private val d = context.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -342,17 +340,11 @@ class GlassSheen(context: Context) : View(context) {
     private val edge = Path()
     private val box = RectF()
     private val edgeBox = RectF()
-    private var radius = 0f
+    private var built = false
 
-    init {
-        isClickable = false
-        isFocusable = false
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val corner = if (cornerDp <= 0f) min(w, h) / 2f else cornerDp * d
-        radius = min(corner, min(w, h) / 2f).coerceAtLeast(1f)
+    fun shape(w: Int, h: Int, radiusPx: Float) {
+        if (w <= 0 || h <= 0) return
+        val radius = min(radiusPx, min(w, h) / 2f).coerceAtLeast(1f)
         box.set(0f, 0f, w.toFloat(), h.toFloat())
         shape.reset()
         shape.addRoundRect(box, radius, radius, Path.Direction.CW)
@@ -361,8 +353,12 @@ class GlassSheen(context: Context) : View(context) {
         val half = rim.strokeWidth / 2f
         edgeBox.set(half, half, w - half, h - half)
         edge.reset()
-        edge.addRoundRect(edgeBox, (radius - half).coerceAtLeast(0f), (radius - half).coerceAtLeast(0f), Path.Direction.CW)
-
+        edge.addRoundRect(
+            edgeBox,
+            (radius - half).coerceAtLeast(0f),
+            (radius - half).coerceAtLeast(0f),
+            Path.Direction.CW
+        )
         fill.shader = LinearGradient(
             0f, 0f, 0f, h.toFloat(),
             intArrayOf(
@@ -385,17 +381,66 @@ class GlassSheen(context: Context) : View(context) {
             w * 0.24f, -h * 0.25f, h * 1.9f,
             intArrayOf(Color.argb(64, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP
         )
+        built = true
     }
 
-    override fun onDraw(canvas: Canvas) {
-        if (radius <= 0f) return
-        val w = width.toFloat()
-        val h = height.toFloat()
+    fun draw(canvas: Canvas) {
+        if (!built) return
+        val w = box.width()
+        val h = box.height()
         canvas.save()
         canvas.clipPath(shape)
         canvas.drawRect(box, fill)
         canvas.drawCircle(w * 0.24f, -h * 0.25f, h * 1.9f, specular)
         canvas.restore()
         canvas.drawPath(edge, rim)
+    }
+}
+
+/** The dock's lit surface, as a view that can sit over the refraction. */
+class GlassSheen(context: Context) : View(context) {
+    /** Corner radius in dp; zero or less draws a full capsule. */
+    var cornerDp = 0f
+
+    private val d = resources.displayMetrics.density
+    private val surface = GlassSurface(context)
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val corner = if (cornerDp <= 0f) min(w, h) / 2f else cornerDp * d
+        surface.shape(w, h, corner)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        surface.draw(canvas)
+    }
+}
+
+/**
+ * A card that is itself a pane of glass rather than a flat fill, so a sheet over the page lets the
+ * page's dots pass under its rim. Children draw above it; the surface is painted in onDraw.
+ */
+class GlassPanel(context: Context) : LinearLayout(context) {
+    var cornerDp = 26f
+
+    private val d = resources.displayMetrics.density
+    private val surface = GlassSurface(context)
+
+    init {
+        orientation = VERTICAL
+        setWillNotDraw(false)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        surface.shape(w, h, cornerDp * d)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        surface.draw(canvas)
     }
 }

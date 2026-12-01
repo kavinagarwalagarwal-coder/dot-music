@@ -53,6 +53,8 @@ class DotInCallService : InCallService() {
             service = null
             muted = false
             speaker = false
+            route = CallAudioState.ROUTE_EARPIECE
+            routes = CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER
             // The call is over, so the recording has nothing left to hold: close and save it.
             if (CallRecorder.active) CallRecorderService.stop(this)
             MissedCalls.onCallEnded(this)
@@ -66,6 +68,8 @@ class DotInCallService : InCallService() {
         super.onCallAudioStateChanged(audioState)
         muted = audioState.isMuted
         speaker = audioState.route == CallAudioState.ROUTE_SPEAKER
+        route = audioState.route
+        routes = audioState.supportedRouteMask
         broadcastCallChanged()
     }
 
@@ -129,6 +133,12 @@ class DotInCallService : InCallService() {
         @Volatile var muted = false
             internal set
         @Volatile var speaker = false
+            internal set
+
+        /** Where the call's sound is going, and every route this phone can actually offer. */
+        @Volatile var route = CallAudioState.ROUTE_EARPIECE
+            internal set
+        @Volatile var routes = CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER
             internal set
     }
 }
