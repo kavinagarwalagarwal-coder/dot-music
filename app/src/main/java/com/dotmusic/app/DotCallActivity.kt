@@ -70,7 +70,6 @@ class DotCallActivity : Activity() {
     private var recordSaved = false
     private var savedKnown = false
     private var recordingAtEnd = false
-    private var endPending = false
     private var farewellShown = false
     private var finished = false
     private var fallbackArt: Bitmap? = null
@@ -83,8 +82,8 @@ class DotCallActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    /** Fires if the recorder never answers, so the end card can't hang on it. */
-    private val farewellWait = Runnable { showFarewell() }
+    /** Closes the end card once it has been up long enough to read. */
+    private val closeCard = Runnable { if (!isFinishing) finish() }
     private val tick = object : Runnable {
         override fun run() {
             updateCall()
@@ -157,7 +156,7 @@ class DotCallActivity : Activity() {
         // The panel is a pane of glass rather than a fill, so the portrait's dots pass under it.
         panel = GlassPanel(this).apply {
             cornerDp = 32f
-            scrim = 190
+            scrim = 128
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(10f), dp(12f), dp(10f), dp(12f))
         }
@@ -315,7 +314,7 @@ class DotCallActivity : Activity() {
     private fun buildKeypad(): LinearLayout {
         val card = GlassPanel(this).apply {
             cornerDp = 30f
-            scrim = 205
+            scrim = 160
             setPadding(dp(10f), dp(10f), dp(10f), dp(12f))
             visibility = View.GONE
         }
@@ -410,7 +409,8 @@ class DotCallActivity : Activity() {
         } else {
             savedKnown = true
             if (saved) recordSaved = true
-            if (endPending) showFarewell()
+            // The card may already be up: name the file now, or stop lingering on a failure.
+            settleCard(saved)
         }
         paintRecord(running)
         val message = when {
@@ -703,32 +703,48 @@ class DotCallActivity : Activity() {
         panel.animate().alpha(0f).translationY(dp(20f).toFloat())
             .setDuration(200).setInterpolator(Motion.out).start()
         topBar.animate().alpha(0f).setDuration(160).start()
-        // A file may still be landing. The card waits for the recorder's own answer, so RECORDED
-        // is never missed because the stop notification arrived a moment after the line dropped.
-        if (recordingAtEnd && !savedKnown) {
-            endPending = true
-            handler.postDelayed(farewellWait, RECORDER_WAIT_MS)
-        } else {
-            showFarewell()
-        }
+        showFarewell()
     }
 
-    /** The card itself: written only once the recording's outcome is known, or has timed out. */
+    /** The card appears at once with the call's length; a recording is named when it lands. */
     private fun showFarewell() {
         if (farewellShown) return
         farewellShown = true
-        endPending = false
-        handler.removeCallbacks(farewellWait)
+        handler.removeCallbacks(closeCard)
         farewellTitle.text = if (connectedSeconds > 0) clock(connectedSeconds) else getString(R.string.ended).uppercase()
-        farewellNote.text = if (recordSaved) getString(R.string.recorded_call).uppercase() else ""
-        farewellNote.visibility = if (recordSaved) View.VISIBLE else View.GONE
+        if (recordSaved) showRecordedNote(animate = false) else farewellNote.visibility = View.GONE
         farewell.visibility = View.VISIBLE
         farewell.alpha = 0f
         farewell.scaleX = 0.94f
         farewell.scaleY = 0.94f
         farewell.animate().alpha(1f).scaleX(1f).scaleY(1f)
             .setDuration(260).setInterpolator(Motion.spring).start()
-        handler.postDelayed({ if (!isFinishing) finish() }, 1500)
+        // While a file is still being written the card stays a little longer; it never waits to
+        // appear, and if the recorder answers late the note is added and the card holds again.
+        handler.postDelayed(closeCard, if (recordingAtEnd && !savedKnown) RECORDER_WAIT_MS else CARD_MS)
+    }
+
+    /** The recorder answered after the card was already up: add the note and hold it a beat. */
+    private fun settleCard(saved: Boolean) {
+        if (!farewellShown) return
+        handler.removeCallbacks(closeCard)
+        if (saved) showRecordedNote(animate = true)
+        handler.postDelayed(closeCard, CARD_MS)
+    }
+
+    private fun showRecordedNote(animate: Boolean) {
+        farewellNote.text = getString(R.string.recorded_call).uppercase()
+        farewellNote.visibility = View.VISIBLE
+        if (!animate) {
+            farewellNote.alpha = 1f
+            farewellNote.translationY = 0f
+            return
+        }
+        farewellNote.animate().cancel()
+        farewellNote.alpha = 0f
+        farewellNote.translationY = dp(6f).toFloat()
+        farewellNote.animate().alpha(1f).translationY(0f)
+            .setDuration(220).setInterpolator(Motion.out).start()
     }
 
     /** No photo: the same dot portrait the lists draw, so a person looks the same everywhere. */
@@ -854,7 +870,7 @@ class DotCallActivity : Activity() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(farewellWait)
+        handler.removeCallbacks(closeCard)
         beat?.stop()
         beat = null
         tts?.let { engine ->
@@ -869,8 +885,11 @@ class DotCallActivity : Activity() {
     companion object {
         private const val REQ_RECORD = 61
 
-        /** How long the end card will hold for the recorder before writing itself anyway. */
-        private const val RECORDER_WAIT_MS = 2500L
+        /** How long the end card stays up by itself. */
+        private const val CARD_MS = 1500L
+
+        /** How long it stays when a recording was still being written as the line dropped. */
+        private const val RECORDER_WAIT_MS = 2600L
 
         fun intent(context: Context) = Intent(context, DotCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
