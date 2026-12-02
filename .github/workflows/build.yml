@@ -77,6 +77,10 @@ jobs:
             adb shell pm grant com.dotmusic.app android.permission.READ_CALL_LOG || true
             gradle --no-daemon :app:connectedDebugAndroidTest --rerun-tasks || true
             mkdir -p /tmp/screenshots
+            echo "--- app data dirs ---"
+            adb shell run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/ 2>/dev/null || true
+            echo "--- cache dir ---"
+            adb shell run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/cache/ 2>/dev/null || true
             echo "--- debug.txt ---"
             adb shell run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/debug.txt 2>/dev/null || true
             for f in screenshot_keypad.png screenshot_recents.png screenshot_people.png screenshot_stars.png screenshot_call.png debug.txt; do
