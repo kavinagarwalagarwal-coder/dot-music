@@ -16,7 +16,7 @@
       dots.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        r: (Math.random() * 1.2 + 0.4) * DPR,
+        r: (Math.random() * 1.0 + 0.3) * DPR,
         vx: (Math.random() - 0.5) * 0.15 * DPR,
         vy: (Math.random() - 0.5) * 0.15 * DPR,
         a: Math.random() * 0.5 + 0.2,
@@ -40,7 +40,7 @@
       }
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(94, 234, 212, ${d.a})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${d.a})`;
       ctx.fill();
     }
     requestAnimationFrame(tick);
