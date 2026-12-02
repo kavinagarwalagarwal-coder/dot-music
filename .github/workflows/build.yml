@@ -77,7 +77,11 @@ jobs:
             adb shell pm grant com.dotmusic.app android.permission.READ_CALL_LOG || true
             gradle --no-daemon :app:connectedDebugAndroidTest || true
             mkdir -p /tmp/screenshots
-            for f in screenshot_keypad.png screenshot_recents.png screenshot_people.png screenshot_stars.png screenshot_call.png; do
+            echo "--- debug.txt ---"
+            adb shell cat /data/local/tmp/debug.txt 2>/dev/null || true
+            echo "--- dir listing ---"
+            adb shell ls -la /data/local/tmp/ 2>/dev/null || true
+            for f in screenshot_keypad.png screenshot_recents.png screenshot_people.png screenshot_stars.png screenshot_call.png debug.txt; do
               adb pull /data/local/tmp/$f /tmp/screenshots/ 2>/dev/null || true
             done
             ls -la /tmp/screenshots/ || true
