@@ -160,7 +160,24 @@ h1 {
 
 /* Hero phone */
 .hero-visual { position: relative; display: flex; justify-content: center; }
-.phone-wrap { position: relative; width: 320px; height: 600px; }
+.phone-frame {
+  position: relative; width: 300px;
+  border-radius: 40px; overflow: hidden;
+  border: 1px solid var(--edge);
+  background: #0a0a0e;
+  box-shadow: 0 50px 100px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.06);
+  transition: transform .4s ease;
+}
+.phone-frame:hover { transform: rotate(-2deg) scale(1.02); }
+.phone-glow {
+  position: absolute; inset: -40px;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 59, 48, 0.2), rgba(124, 178, 255, 0.1) 40%, transparent 70%);
+  filter: blur(40px);
+  animation: glowPulse 4s ease-in-out infinite;
+  z-index: -1;
+}
+.phone-img { width: 100%; height: auto; display: block; }
+.screen-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .phone-glow {
   position: absolute; inset: -40px;
   background: radial-gradient(circle at 50% 50%, rgba(255, 59, 48, 0.2), rgba(124, 178, 255, 0.1) 40%, transparent 70%);
