@@ -75,7 +75,7 @@ jobs:
           script: |
             adb shell pm grant com.dotmusic.app android.permission.READ_CONTACTS || true
             adb shell pm grant com.dotmusic.app android.permission.READ_CALL_LOG || true
-            gradle --no-daemon :app:connectedDebugAndroidTest || true
+            gradle --no-daemon :app:connectedDebugAndroidTest --rerun-tasks || true
             mkdir -p /tmp/screenshots
             echo "--- debug.txt ---"
             adb shell run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/debug.txt 2>/dev/null || true

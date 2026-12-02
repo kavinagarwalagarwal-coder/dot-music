@@ -117,6 +117,9 @@ class ScreenshotCaptureTest {
             debug.append("top exc: $t\n")
         }
         flushDebug()
+        System.out.println("DEBUG_OUTPUT_START")
+        System.out.println(debug.toString())
+        System.out.println("DEBUG_OUTPUT_END")
         assertTrue("no screenshots saved; debug:\n$debug", savedAny)
     }
 }
