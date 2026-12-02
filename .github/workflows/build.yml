@@ -78,7 +78,8 @@ jobs:
             gradle --no-daemon :app:connectedDebugAndroidTest --rerun-tasks || true
             mkdir -p /tmp/screenshots
             echo "--- installed packages ---"
-            adb shell pm list packages | grep -i dotmusic || echo "NO DOTMUSIC PACKAGE"
+            adb shell pm list packages | grep -iE "dot|music" || echo "NO MATCHING PACKAGE"
+            adb shell pm list packages | head -20
             echo "--- app data dirs ---"
             adb shell "run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/" ; echo "exit: $?"
             echo "--- cache dir ---"
