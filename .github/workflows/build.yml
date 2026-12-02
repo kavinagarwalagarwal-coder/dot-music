@@ -78,11 +78,9 @@ jobs:
             gradle --no-daemon :app:connectedDebugAndroidTest || true
             mkdir -p /tmp/screenshots
             echo "--- debug.txt ---"
-            adb shell cat /data/local/tmp/debug.txt 2>/dev/null || true
-            echo "--- dir listing ---"
-            adb shell ls -la /data/local/tmp/ 2>/dev/null || true
+            adb shell run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/debug.txt 2>/dev/null || true
             for f in screenshot_keypad.png screenshot_recents.png screenshot_people.png screenshot_stars.png screenshot_call.png debug.txt; do
-              adb pull /data/local/tmp/$f /tmp/screenshots/ 2>/dev/null || true
+              adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/$f > /tmp/screenshots/$f 2>/dev/null || true
             done
             ls -la /tmp/screenshots/ || true
             true

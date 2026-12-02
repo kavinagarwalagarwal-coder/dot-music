@@ -55,38 +55,24 @@ class ScreenshotCaptureTest {
         return bitmap
     }
 
-    private fun trySave(bitmap: Bitmap, name: String, dir: File): Boolean {
+    private fun save(bitmap: Bitmap, name: String): Boolean {
         return try {
-            dir.mkdirs()
+            val dir = context.cacheDir
             val file = File(dir, name)
             FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val ok = file.exists() && file.length() > 0
-            debug.append("$name in ${dir.absolutePath}: ${if (ok) "OK " + file.length() + " bytes" else "FAIL"}\n")
+            debug.append("$name: ${if (ok) "OK " + file.length() + " bytes at " + file.absolutePath else "FAIL"}\n")
+            bitmap.recycle()
             ok
         } catch (t: Throwable) {
-            debug.append("$name in ${dir.absolutePath}: EXC ${t}\n")
+            debug.append("$name: EXC $t\n")
             false
         }
     }
 
-    private fun save(bitmap: Bitmap, name: String): Boolean {
-        val candidates = listOf(
-            File("/data/local/tmp"),
-            File("/sdcard"),
-            context.cacheDir,
-            context.getExternalFilesDir(null)
-        )
-        for (dir in candidates) {
-            if (dir == null) continue
-            if (trySave(bitmap, name, dir)) return true
-        }
-        bitmap.recycle()
-        return false
-    }
-
     private fun flushDebug() {
         try {
-            File("/data/local/tmp/debug.txt").writeText(debug.toString())
+            File(context.cacheDir, "debug.txt").writeText(debug.toString())
         } catch (t: Throwable) {
             Log.e(tag, "flush debug failed", t)
         }
