@@ -24,6 +24,7 @@ import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -186,14 +187,29 @@ class DialerActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
-            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
-            @Suppress("DEPRECATION")
-            val top = maxOf(insets.systemWindowInsetTop, cutout)
-            @Suppress("DEPRECATION")
-            bottomInset = insets.systemWindowInsetBottom
-            content.setPadding(dp(18f), top + dp(8f), dp(18f), bottomInset + dp(4f))
-            if (::dockHolder.isInitialized) dockHolder.setPadding(0, 0, 0, bottomInset + dp(12f))
+            // The window is edge to edge, so the page starts under the status bar unless its
+            // height is taken from the bars themselves. The old fields read as zero on a phone
+            // that lays the window out under the bar, which pushed the header under the clock
+            // and cut the top of the missed count off.
+            val top: Int
+            val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                top = bars.top
+                bottom = bars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                val cutout = insets.displayCutout?.safeInsetTop ?: 0
+                @Suppress("DEPRECATION")
+                top = maxOf(insets.systemWindowInsetTop, cutout)
+                @Suppress("DEPRECATION")
+                bottom = insets.systemWindowInsetBottom
+            }
+            bottomInset = bottom
+            content.setPadding(dp(18f), top + dp(12f), dp(18f), bottom + dp(4f))
+            if (::dockHolder.isInitialized) dockHolder.setPadding(0, 0, 0, bottom + dp(12f))
             clearDock()
             insets
         }
@@ -419,7 +435,12 @@ class DialerActivity : Activity() {
         right.addView(badge, LinearLayout.LayoutParams(-2, dp(22f)).apply {
             setMargins(dp(6f), 0, 0, dp(10f))
         })
-        row.addView(right, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.BOTTOM })
+        // The count sits a little clear of the top of the header as well, so the status bar,
+        // a cutout or the row's own edge can never clip the red pill.
+        row.addView(right, LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.BOTTOM
+            topMargin = dp(6f)
+        })
         return row
     }
 
