@@ -87,13 +87,12 @@ class FakeCallPlanActivity : Activity() {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
-            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
-            @Suppress("DEPRECATION")
-            val top = maxOf(insets.systemWindowInsetTop, cutout)
-            @Suppress("DEPRECATION")
-            val bottom = insets.systemWindowInsetBottom
-            column.setPadding(dp(18f), top + dp(10f), dp(18f), bottom + dp(16f))
+            column.setPadding(
+                dp(18f),
+                ScreenEdges.top(insets) + dp(10f),
+                dp(18f),
+                ScreenEdges.bottom(insets) + dp(16f)
+            )
             insets
         }
 

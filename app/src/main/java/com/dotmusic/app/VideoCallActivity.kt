@@ -137,12 +137,8 @@ class VideoCallActivity : Activity() {
         root.addView(bar, FrameLayout.LayoutParams(-2, dp(46f), Gravity.TOP or Gravity.END))
 
         root.setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
-            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
-            @Suppress("DEPRECATION")
-            val top = maxOf(insets.systemWindowInsetTop, cutout)
             (bar.layoutParams as FrameLayout.LayoutParams).apply {
-                topMargin = top + dp(10f)
+                topMargin = ScreenEdges.top(insets) + dp(10f)
                 rightMargin = dp(12f)
             }
             bar.requestLayout()

@@ -386,10 +386,8 @@ class DotRecord(context: Context) : View(context), Choreographer.FrameCallback {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val insets = rootWindowInsets
-        @Suppress("DEPRECATION")
-        val top = insets?.systemWindowInsetTop?.toFloat() ?: 0f
-        @Suppress("DEPRECATION")
-        val bottom = insets?.systemWindowInsetBottom?.toFloat() ?: 0f
+        val top = if (insets == null) 0f else ScreenEdges.top(insets).toFloat()
+        val bottom = if (insets == null) 0f else ScreenEdges.bottom(insets).toFloat()
         resize(w, h, top, bottom)
     }
 

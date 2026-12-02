@@ -20,14 +20,20 @@ object Updates {
     private const val REPO = "kavinagarwalagarwal-coder/dotphone"
     private const val TAG = "latest"
     private const val INFO = "https://github.com/$REPO/releases/download/$TAG/update.json"
-    private const val APK = "https://github.com/$REPO/releases/download/$TAG/dotphone.apk"
+    private const val BASE = "https://github.com/$REPO/releases/download/$TAG"
     const val ACTION_INSTALLED = "com.dotmusic.app.INSTALL_RESULT"
 
     private val io = Executors.newSingleThreadExecutor { r ->
         Thread(r, "dot-update").apply { priority = Thread.MIN_PRIORITY }
     }
 
-    data class Release(val versionCode: Int, val versionName: String)
+    data class Release(val versionCode: Int, val versionName: String, val apk: String) {
+        /** Just the asset's own name, so the release cannot point the download at another file. */
+        val fileName: String get() = apk.substringAfterLast('/').ifBlank { "update.apk" }
+
+        /** Where that asset sits in the release the app checks. */
+        val url: String get() = "$BASE/$fileName"
+    }
 
     /** Run blocking work off the main thread. */
     fun background(task: () -> Unit) {
@@ -45,16 +51,24 @@ object Updates {
         c.packageManager.getPackageInfo(c.packageName, 0).versionName
     }.getOrNull().orEmpty().ifEmpty { "1.0" }
 
-    /** The build published as the `latest` release, or null when offline. */
+    /**
+     * The build published as the `latest` release, or null when offline. The name of the APK is
+     * read from the release itself, not compiled in, so renaming a release's asset does not need
+     * an app change that would break every installed copy still looking for the old name.
+     */
     fun latest(): Release? = runCatching {
         val json = JSONObject(Net.get(INFO))
-        Release(json.getInt("versionCode"), json.getString("versionName"))
+        Release(
+            json.getInt("versionCode"),
+            json.getString("versionName"),
+            json.optString("apk", "dotphone.apk")
+        )
     }.getOrNull()
 
-    /** Downloaded into the cache; the installer reads it from there. */
-    fun download(c: Context): File {
-        val apk = File(c.cacheDir, "dotphone.apk")
-        Net.download(APK, apk)
+    /** Downloaded into the cache under the release's name; the installer reads it from there. */
+    fun download(c: Context, release: Release): File {
+        val apk = File(c.cacheDir, release.fileName)
+        Net.download(release.url, apk)
         return apk
     }
 
@@ -69,7 +83,7 @@ object Updates {
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
-                session.openWrite("dotphone.apk", 0, apk.length()).use { out ->
+                session.openWrite(apk.name, 0, apk.length()).use { out ->
                     apk.inputStream().use { it.copyTo(out) }
                     session.fsync(out)
                 }

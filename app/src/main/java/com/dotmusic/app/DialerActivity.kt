@@ -24,7 +24,6 @@ import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -188,25 +187,9 @@ class DialerActivity : Activity() {
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
             // The window is edge to edge, so the page starts under the status bar unless its
-            // height is taken from the bars themselves. The old fields read as zero on a phone
-            // that lays the window out under the bar, which pushed the header under the clock
-            // and cut the top of the missed count off.
-            val top: Int
-            val bottom: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-                )
-                top = bars.top
-                bottom = bars.bottom
-            } else {
-                @Suppress("DEPRECATION")
-                val cutout = insets.displayCutout?.safeInsetTop ?: 0
-                @Suppress("DEPRECATION")
-                top = maxOf(insets.systemWindowInsetTop, cutout)
-                @Suppress("DEPRECATION")
-                bottom = insets.systemWindowInsetBottom
-            }
+            // height is taken from the bars themselves.
+            val top = ScreenEdges.top(insets)
+            val bottom = ScreenEdges.bottom(insets)
             bottomInset = bottom
             content.setPadding(dp(18f), top + dp(12f), dp(18f), bottom + dp(4f))
             if (::dockHolder.isInitialized) dockHolder.setPadding(0, 0, 0, bottom + dp(12f))
@@ -1508,13 +1491,12 @@ class DialerActivity : Activity() {
         }
         overlay.addView(page, FrameLayout.LayoutParams(-1, -1))
         overlay.setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
-            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
-            @Suppress("DEPRECATION")
-            val top = maxOf(insets.systemWindowInsetTop, cutout)
-            @Suppress("DEPRECATION")
-            val bottom = insets.systemWindowInsetBottom
-            page.setPadding(0, top + dp(6f), 0, bottom + dp(8f))
+            page.setPadding(
+                0,
+                ScreenEdges.top(insets) + dp(6f),
+                0,
+                ScreenEdges.bottom(insets) + dp(8f)
+            )
             insets
         }
 

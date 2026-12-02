@@ -194,13 +194,8 @@ class FakeCallActivity : Activity() {
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         root.setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
-            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
-            @Suppress("DEPRECATION")
-            val top = maxOf(insets.systemWindowInsetTop, cutout)
-            @Suppress("DEPRECATION")
-            bottomInset = insets.systemWindowInsetBottom
-            (topBar.layoutParams as FrameLayout.LayoutParams).topMargin = top
+            bottomInset = ScreenEdges.bottom(insets)
+            (topBar.layoutParams as FrameLayout.LayoutParams).topMargin = ScreenEdges.top(insets)
             panel.layoutParams = (panel.layoutParams as FrameLayout.LayoutParams).apply {
                 setMargins(dp(12f), 0, dp(12f), bottomInset + dp(12f))
             }

@@ -92,13 +92,12 @@ class SettingsActivity : Activity() {
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
-            val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout?.safeInsetTop ?: 0 else 0
-            @Suppress("DEPRECATION")
-            val top = maxOf(insets.systemWindowInsetTop, cutout)
-            @Suppress("DEPRECATION")
-            val bottom = insets.systemWindowInsetBottom
-            column.setPadding(dp(18f), top + dp(10f), dp(18f), bottom + dp(16f))
+            column.setPadding(
+                dp(18f),
+                ScreenEdges.top(insets) + dp(10f),
+                dp(18f),
+                ScreenEdges.bottom(insets) + dp(16f)
+            )
             insets
         }
 
@@ -781,7 +780,7 @@ class SettingsActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle(getString(R.string.update_available, latest.versionName))
                         .setMessage(R.string.update_note)
-                        .setPositiveButton(R.string.update_download) { _, _ -> download() }
+                        .setPositiveButton(R.string.update_download) { _, _ -> download(latest) }
                         .setNegativeButton(android.R.string.cancel, null)
                         .show()
                 }
@@ -789,10 +788,10 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun download() {
+    private fun download(release: Updates.Release) {
         Toast.makeText(this, R.string.update_downloading, Toast.LENGTH_SHORT).show()
         Updates.background {
-            val apk = runCatching { Updates.download(this) }.getOrNull()
+            val apk = runCatching { Updates.download(this, release) }.getOrNull()
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (apk == null) {
