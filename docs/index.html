@@ -2,399 +2,165 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dot Phone — a dialer made of dots</title>
-  <meta name="description" content="Dot Phone is a Nothing-style Android dialer where every contact's photo becomes a spinning halftone record. Keypad, recents, people, stars. Everything stays on your phone." />
-  <meta name="theme-color" content="#050505" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Dot Phone — interactive demo</title>
+  <meta name="description" content="Dot Phone: a Nothing-style dialer made of dots. Try it in your browser." />
+  <meta name="theme-color" content="#050506" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Doto:wght@400;500;700;800;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Aurora background -->
-  <div class="aurora">
-    <div class="aurora-blob blob-1"></div>
-    <div class="aurora-blob blob-2"></div>
-    <div class="aurora-blob blob-3"></div>
-    <div class="aurora-blob blob-4"></div>
-  </div>
+  <div class="aura"></div>
   <canvas id="dotfield" aria-hidden="true"></canvas>
 
-  <header class="nav">
-    <a class="brand" href="#top">
-      <span class="brand-dot"></span>
-      <span class="brand-name">Dot Phone</span>
-      <span class="brand-tag">v2.4</span>
-    </a>
-    <nav class="nav-links">
-      <a href="#features">Features</a>
-      <a href="#screens">Screens</a>
-      <a href="#privacy">Privacy</a>
-      <a href="#download">Download</a>
+  <div class="app" id="app">
+    <!-- Status bar -->
+    <div class="statusbar">
+      <span class="sb-time" id="sb-time">12:00</span>
+      <span class="sb-icons">
+        <span class="sb-dot"></span>
+        <span class="sb-sig">4G</span>
+        <span class="sb-bat">87%</span>
+      </span>
+    </div>
+
+    <!-- Header -->
+    <header class="app-header">
+      <h1 class="app-title" id="app-title">Keypad</h1>
+      <button class="header-btn" id="header-action" aria-label="Action">⋯</button>
+    </header>
+
+    <!-- Views -->
+    <main class="views" id="views">
+      <!-- Keypad -->
+      <section class="view view-keypad active" id="view-keypad">
+        <div class="number-display">
+          <div class="number-text" id="number-text"></div>
+          <button class="number-clear" id="number-clear" aria-label="Delete">⌫</button>
+        </div>
+        <div class="keypad">
+          <button class="key" data-k="1"><span class="k-main">1</span><span class="k-sub"></span></button>
+          <button class="key" data-k="2"><span class="k-main">2</span><span class="k-sub">ABC</span></button>
+          <button class="key" data-k="3"><span class="k-main">3</span><span class="k-sub">DEF</span></button>
+          <button class="key" data-k="4"><span class="k-main">4</span><span class="k-sub">GHI</span></button>
+          <button class="key" data-k="5"><span class="k-main">5</span><span class="k-sub">JKL</span></button>
+          <button class="key" data-k="6"><span class="k-main">6</span><span class="k-sub">MNO</span></button>
+          <button class="key" data-k="7"><span class="k-main">7</span><span class="k-sub">PQRS</span></button>
+          <button class="key" data-k="8"><span class="k-main">8</span><span class="k-sub">TUV</span></button>
+          <button class="key" data-k="9"><span class="k-main">9</span><span class="k-sub">WXYZ</span></button>
+          <button class="key" data-k="*"><span class="k-main">*</span><span class="k-sub"></span></button>
+          <button class="key" data-k="0"><span class="k-main">0</span><span class="k-sub">+</span></button>
+          <button class="key" data-k="#"><span class="k-main">#</span><span class="k-sub"></span></button>
+        </div>
+        <div class="keypad-actions">
+          <button class="call-btn" id="call-btn" aria-label="Call">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- Recents -->
+      <section class="view view-recents" id="view-recents">
+        <div class="search-bar">
+          <span class="search-icon">⌕</span>
+          <input type="text" placeholder="Search recents" class="search-input" />
+        </div>
+        <div class="list" id="recents-list"></div>
+      </section>
+
+      <!-- People -->
+      <section class="view view-people" id="view-people">
+        <div class="search-bar">
+          <span class="search-icon">⌕</span>
+          <input type="text" placeholder="Search people" class="search-input" id="people-search" />
+        </div>
+        <div class="list" id="people-list"></div>
+      </section>
+
+      <!-- Stars -->
+      <section class="view view-stars" id="view-stars">
+        <div class="stars-grid" id="stars-grid"></div>
+      </section>
+    </main>
+
+    <!-- Tab bar -->
+    <nav class="tabbar">
+      <button class="tab active" data-tab="keypad">
+        <span class="tab-icon">⌗</span>
+        <span class="tab-label">Keypad</span>
+      </button>
+      <button class="tab" data-tab="recents">
+        <span class="tab-icon">↻</span>
+        <span class="tab-label">Recents</span>
+      </button>
+      <button class="tab" data-tab="people">
+        <span class="tab-icon">◎</span>
+        <span class="tab-label">People</span>
+      </button>
+      <button class="tab" data-tab="stars">
+        <span class="tab-icon">★</span>
+        <span class="tab-label">Stars</span>
+      </button>
     </nav>
-    <div class="nav-right">
-      <a class="nav-gh" href="https://github.com/kavinagarwalagarwal-coder/dotphone" target="_blank" rel="noopener">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5z"/></svg>
-        Star
-      </a>
-      <a class="btn btn-primary nav-cta" href="https://github.com/kavinagarwalagarwal-coder/dotphone/releases/latest/download/dotphone.apk">Download APK</a>
+  </div>
+
+  <!-- Call screen overlay -->
+  <div class="call-screen" id="call-screen" hidden>
+    <div class="call-bg">
+      <canvas id="call-portrait" class="call-portrait"></canvas>
     </div>
-  </header>
-
-  <main id="top">
-    <!-- HERO -->
-    <section class="hero">
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <div class="hero-pill">
-            <span class="pill-dot"></span>
-            <span>Android 8.0+ · open source · no tracking</span>
-          </div>
-          <h1>
-            <span class="line">A dialer</span>
-            <span class="line">made of <span class="grad-text">dots</span>.</span>
-          </h1>
-          <p class="lede">
-            A Nothing-style phone app where every contact's photo becomes a
-            <span class="hl-mint">spinning halftone record</span>. Keypad, recents,
-            people, stars — four pill tabs, one tap apart. Everything stays on your
-            phone.
-          </p>
-          <div class="hero-actions">
-            <a class="btn btn-primary btn-lg" href="https://github.com/kavinagarwalagarwal-coder/dotphone/releases/latest/download/dotphone.apk">
-              <span class="btn-icon">⬇</span> Download the latest APK
-            </a>
-            <a class="btn btn-glass btn-lg" href="https://github.com/kavinagarwalagarwal-coder/dotphone" target="_blank" rel="noopener">
-              View on GitHub →
-            </a>
-          </div>
-          <div class="hero-stats">
-            <div class="stat">
-              <div class="stat-num" data-count="4">0</div>
-              <div class="stat-label">tabs</div>
-            </div>
-            <div class="stat">
-              <div class="stat-num" data-count="0">0</div>
-              <div class="stat-label">accounts needed</div>
-            </div>
-            <div class="stat">
-              <div class="stat-num" data-count="100">0</div>
-              <div class="stat-suffix">%</div>
-              <div class="stat-label">on-device</div>
-            </div>
-          </div>
-          <p class="hero-note">Replaces your phone app in place. Contacts, custom photos and stars are untouched.</p>
-        </div>
-
-        <div class="hero-visual">
-          <div class="phone-frame">
-            <div class="phone-glow"></div>
-            <img src="images/hero-call.jpg" alt="Dot Phone call screen: a spinning halftone dot portrait with glass controls" class="phone-img" />
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- MARQUEE -->
-    <div class="marquee">
-      <div class="marquee-track">
-        <span>Keypad</span><span class="sep">✦</span>
-        <span>Recents</span><span class="sep">✦</span>
-        <span>People</span><span class="sep">✦</span>
-        <span>Stars</span><span class="sep">✦</span>
-        <span>Halftone records</span><span class="sep">✦</span>
-        <span>Practice calls</span><span class="sep">✦</span>
-        <span>In-app updates</span><span class="sep">✦</span>
-        <span>On-device only</span><span class="sep">✦</span>
-        <span>Keypad</span><span class="sep">✦</span>
-        <span>Recents</span><span class="sep">✦</span>
-        <span>People</span><span class="sep">✦</span>
-        <span>Stars</span><span class="sep">✦</span>
-        <span>Halftone records</span><span class="sep">✦</span>
-        <span>Practice calls</span><span class="sep">✦</span>
-        <span>In-app updates</span><span class="sep">✦</span>
-        <span>On-device only</span><span class="sep">✦</span>
-      </div>
+    <div class="call-top">
+      <div class="call-state" id="call-state">Calling…</div>
+      <div class="call-name" id="call-name">MAYA</div>
+      <div class="call-timer" id="call-timer">00:00</div>
+      <div class="call-minute-dots" id="call-minute-dots"></div>
     </div>
-
-    <!-- FEATURES BENTO -->
-    <section id="features" class="features">
-      <div class="section-head">
-        <p class="eyebrow">What's inside</p>
-        <h2>Four tabs. One phone. <span class="grad-text">Zero accounts.</span></h2>
-        <p class="section-sub">Everything you expect from a dialer, drawn the way Dot draws things: dots, glass and a single red.</p>
+    <div class="call-bottom">
+      <div class="call-controls">
+        <button class="ctrl" id="ctrl-mute" aria-label="Mute">
+          <span class="ctrl-icon">🔇</span>
+          <span class="ctrl-label">Mute</span>
+          <span class="ctrl-rail"></span>
+        </button>
+        <button class="ctrl" id="ctrl-keypad" aria-label="Keypad">
+          <span class="ctrl-icon">⌗</span>
+          <span class="ctrl-label">Keypad</span>
+          <span class="ctrl-rail"></span>
+        </button>
+        <button class="ctrl" id="ctrl-route" aria-label="Route">
+          <span class="ctrl-icon">🔊</span>
+          <span class="ctrl-label" id="route-label">Speaker</span>
+          <span class="ctrl-rail"></span>
+        </button>
+        <button class="ctrl" id="ctrl-hold" aria-label="Hold">
+          <span class="ctrl-icon">⏸</span>
+          <span class="ctrl-label">Hold</span>
+          <span class="ctrl-rail"></span>
+        </button>
       </div>
-      <div class="bento">
-        <article class="card card-xl card-call">
-          <div class="card-visual visual-call">
-            <div class="mini-phone">
-              <div class="mini-record">
-                <div class="mini-ring"></div>
-                <div class="mini-core"></div>
-              </div>
-              <div class="mini-name">MAYA</div>
-              <div class="mini-timer">02:14</div>
-            </div>
-          </div>
-          <div class="card-tag tag-red">Core</div>
-          <h3>The call screen</h3>
-          <p>Answer or decline with two glass pills. Mute, keypad, route and hold are round glass buttons with a rail that lights when their state is on. The record spins while the line is live, ripples roll out on a steady pulse, and the ring of dots around it works as an equaliser. End call sits underneath in red. The timer runs under the name and a row of dots lights one more for every minute.</p>
-        </article>
-
-        <article class="card card-keypad">
-          <div class="card-visual visual-keypad">
-            <div class="keypad-grid">
-              <span>1</span><span>2</span><span>3</span>
-              <span>4</span><span>5</span><span>6</span>
-              <span>7</span><span>8</span><span>9</span>
-              <span>*</span><span>0</span><span>#</span>
-            </div>
-          </div>
-          <div class="card-tag tag-mint">Keypad</div>
-          <h3>Keypad</h3>
-          <p>Near-black glass, hairline edges. Hold a key to pin a number for one-tap calling. Quick dial lives on keys 2–9.</p>
-        </article>
-
-        <article class="card card-recents">
-          <div class="card-visual visual-recents">
-            <div class="recent-row"><span class="r-dot mint"></span><span class="r-name">Maya</span><span class="r-time">2m</span></div>
-            <div class="recent-row"><span class="r-dot blue"></span><span class="r-name">Liam</span><span class="r-time">1h</span></div>
-            <div class="recent-row"><span class="r-dot red"></span><span class="r-name">Unknown</span><span class="r-time">3h</span></div>
-          </div>
-          <div class="card-tag tag-blue">Recents</div>
-          <h3>Recents</h3>
-          <p>Call log with names, type and relative time. Tap to call, long-press for copy, message, note, block or delete.</p>
-        </article>
-
-        <article class="card card-people">
-          <div class="card-visual visual-people">
-            <div class="person-row"><span class="p-avatar mint">M</span><span class="p-name">Maya Chen</span></div>
-            <div class="person-row"><span class="p-avatar blue">L</span><span class="p-name">Liam Park</span></div>
-            <div class="person-row"><span class="p-avatar amber">S</span><span class="p-name">Sara Okafor</span></div>
-          </div>
-          <div class="card-tag tag-amber">People</div>
-          <h3>People</h3>
-          <p>Searchable address book by name or digits, each row a dot avatar. Tap for the card, long-press to call.</p>
-        </article>
-
-        <article class="card card-stars">
-          <div class="card-visual visual-stars">
-            <div class="star-grid">
-              <span>★</span><span>★</span><span>★</span><span>★</span>
-              <span>★</span><span>★</span><span>★</span><span>★</span>
-              <span>★</span><span>★</span><span>★</span><span>★</span>
-            </div>
-          </div>
-          <div class="card-tag tag-amber">Stars</div>
-          <h3>Stars</h3>
-          <p>A grid of the people you keep close. Star anyone from their card.</p>
-        </article>
-
-        <article class="card card-wide card-photo">
-          <div class="card-visual visual-photo">
-            <div class="photo-demo">
-              <div class="photo-src"></div>
-              <div class="photo-arrow">→</div>
-              <div class="photo-halftone"></div>
-            </div>
-          </div>
-          <div class="card-tag tag-purple">Photos</div>
-          <h3>A photo per contact</h3>
-          <p>Pick any image and Dot stores it on the phone, centre-cropped and downscaled. It becomes a halftone grid where each dot's size follows brightness and each dot is its own little spring. The record turns, the name rains in column by column in the dot font. Remove photo goes back to the address-book photo or the initial.</p>
-        </article>
-
-        <article class="card card-practice">
-          <div class="card-visual visual-practice">
-            <div class="practice-timeline">
-              <span class="pt-dot active"></span>
-              <span class="pt-line"></span>
-              <span class="pt-dot"></span>
-              <span class="pt-line"></span>
-              <span class="pt-dot"></span>
-            </div>
-            <div class="practice-label">rings in 5s</div>
-          </div>
-          <div class="card-tag tag-mint">Practice</div>
-          <h3>Practice calls</h3>
-          <p>Schedule a call that never happened — for an excuse, a reminder, or rehearsal. Pick who it's from and when it rings. A five-second recorded greeting plays on answer, then a TTS reminder.</p>
-        </article>
-
-        <article class="card card-update">
-          <div class="card-visual visual-update">
-            <div class="update-arrow">↑</div>
-            <div class="update-bar"></div>
-          </div>
-          <div class="card-tag tag-blue">Updates</div>
-          <h3>In-app updates</h3>
-          <p>Settings → Check for updates downloads the newest build from GitHub and hands it to Android's installer. Replaces the app in place. Contacts, photos and stars untouched.</p>
-        </article>
-
-        <article class="card card-notes">
-          <div class="card-visual visual-notes">
-            <div class="note-card">
-              <div class="note-line"></div>
-              <div class="note-line short"></div>
-              <div class="note-line"></div>
-            </div>
-          </div>
-          <div class="card-tag tag-purple">Notes</div>
-          <h3>Per-number notes</h3>
-          <p>Attach a note to any number. Shows in recents and on the contact card. Long-press to edit or delete.</p>
-        </article>
-
-        <article class="card card-missed">
-          <div class="card-visual visual-missed">
-            <div class="missed-bell">🔔</div>
-            <div class="missed-snooze">+15 min</div>
-          </div>
-          <div class="card-tag tag-red">Missed</div>
-          <h3>Missed-call snooze</h3>
-          <p>Snooze a missed call for 15 minutes or get reminded. No network, no account — just a local alarm.</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- SCREENS SHOWCASE -->
-    <section id="screens" class="screens">
-      <div class="section-head">
-        <p class="eyebrow">Screens</p>
-        <h2>Every screen, <span class="grad-text">drawn in dots</span>.</h2>
-        <p class="section-sub">Four pill tabs keep everything one tap apart. Here's what each one looks like.</p>
-      </div>
-      <div class="screens-row">
-        <div class="screen-card">
-          <div class="screen-phone sp-keypad">
-            <img src="images/keypad.jpg" alt="Dot Phone keypad" class="screen-img" />
-          </div>
-          <div class="screen-label">Keypad</div>
-        </div>
-        <div class="screen-card">
-          <div class="screen-phone sp-recents">
-            <img src="images/recents.jpg" alt="Dot Phone recents" class="screen-img" />
-          </div>
-          <div class="screen-label">Recents</div>
-        </div>
-        <div class="screen-card">
-          <div class="screen-phone sp-people">
-            <img src="images/people.jpg" alt="Dot Phone people" class="screen-img" />
-          </div>
-          <div class="screen-label">People</div>
-        </div>
-        <div class="screen-card">
-          <div class="screen-phone sp-stars">
-            <div class="sp-star-grid">
-              <span class="sp-star">★</span><span class="sp-star">★</span><span class="sp-star">★</span>
-              <span class="sp-star">★</span><span class="sp-star">★</span><span class="sp-star">★</span>
-            </div>
-            <div class="sp-tabs">
-              <span>Keypad</span><span>Recents</span><span>People</span><span class="active">Stars</span>
-            </div>
-          </div>
-          <div class="screen-label">Stars</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- HOW IT WORKS -->
-    <section class="how">
-      <div class="section-head">
-        <p class="eyebrow">How it works</p>
-        <h2>Three steps to <span class="grad-text">your own dialer</span>.</h2>
-      </div>
-      <div class="steps">
-        <div class="step">
-          <div class="step-num">01</div>
-          <h3>Install the APK</h3>
-          <p>Download <code>dotphone.apk</code> and let Android install it. No store, no account, no sign-in.</p>
-        </div>
-        <div class="step-arrow">→</div>
-        <div class="step">
-          <div class="step-num">02</div>
-          <h3>Make Dot your phone app</h3>
-          <p>Settings → <em>Make Dot your phone app</em>. Dot places carrier calls itself, which is what gives it its own call screen.</p>
-        </div>
-        <div class="step-arrow">→</div>
-        <div class="step">
-          <div class="step-num">03</div>
-          <h3>Everything stays put</h3>
-          <p>Contacts, custom photos and stars are untouched. Updates replace the app in place.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- PRIVACY -->
-    <section id="privacy" class="privacy">
-      <div class="section-head">
-        <p class="eyebrow">Privacy</p>
-        <h2>Everything stays on the phone. <span class="grad-text-red">Nothing leaves.</span></h2>
-        <p class="section-sub">No account, no analytics, no cloud. The update check is the only network request.</p>
-      </div>
-      <div class="privacy-grid">
-        <div class="privacy-item">
-          <div class="privacy-icon mint">🔒</div>
-          <h4>No account</h4>
-          <p>No sign-in, no cloud, no server. The app runs entirely on your device.</p>
-        </div>
-        <div class="privacy-item">
-          <div class="privacy-icon blue">📊</div>
-          <h4>No analytics</h4>
-          <p>Nothing is measured, logged or sent. Read permissions are used only to show names, photos and recents.</p>
-        </div>
-        <div class="privacy-item">
-          <div class="privacy-icon purple">📁</div>
-          <h4>Private storage</h4>
-          <p>Custom photos live in the app's private storage. Settings → Remove deletes the photos you picked inside Dot.</p>
-        </div>
-        <div class="privacy-item">
-          <div class="privacy-icon amber">🌐</div>
-          <h4>One network use</h4>
-          <p>The update check is the only network request. Missed-call snooze and reminders are local alarms.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- DOWNLOAD -->
-    <section id="download" class="download">
-      <div class="download-card">
-        <div class="download-glow"></div>
-        <p class="eyebrow">Get it</p>
-        <h2>Make your phone a <span class="grad-text">Dot Phone</span>.</h2>
-        <p>Android 8.0 and up. Install the APK, then choose <em>Make Dot your phone app</em> so it can place carrier calls and show its own call screen. Until then, calls go to whichever phone app is the default.</p>
-        <div class="download-actions">
-          <a class="btn btn-primary btn-lg btn-shine" href="https://github.com/kavinagarwalagarwal-coder/dotphone/releases/latest/download/dotphone.apk">
-            <span class="btn-icon">⬇</span> Download dotphone.apk
-          </a>
-          <a class="btn btn-glass btn-lg" href="https://github.com/kavinagarwalagarwal-coder/dotphone/releases" target="_blank" rel="noopener">
-            All releases →
-          </a>
-        </div>
-        <div class="compat">
-          <span class="compat-chip">Android 8.0+</span>
-          <span class="compat-chip">arm64 · armeabi-v7a</span>
-          <span class="compat-chip">~8 MB</span>
-          <span class="compat-chip">Open source</span>
-        </div>
-        <p class="download-note">Already installed? Settings → Check for updates replaces it in place. Contacts, custom photos and stars are untouched.</p>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-brand">
-        <span class="brand-dot"></span>
-        <span class="brand-name">Dot Phone</span>
-      </div>
-      <div class="footer-links">
-        <a href="https://github.com/kavinagarwalagarwal-coder/dotphone" target="_blank" rel="noopener">Source</a>
-        <a href="https://github.com/kavinagarwalagarwal-coder/dotphone/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/kavinagarwalagarwal-coder/dotphone/issues" target="_blank" rel="noopener">Issues</a>
-        <a href="https://github.com/kavinagarwalagarwal-coder/dotphone/blob/main/README.md" target="_blank" rel="noopener">README</a>
-      </div>
-      <div class="footer-meta">Open source · No tracking · No accounts</div>
+      <button class="end-call" id="end-call" aria-label="End call">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/></svg>
+      </button>
     </div>
-  </footer>
+  </div>
+
+  <!-- In-call keypad overlay -->
+  <div class="incall-keypad" id="incall-keypad" hidden>
+    <div class="incall-keypad-grid">
+      <button class="ik" data-k="1">1</button><button class="ik" data-k="2">2</button><button class="ik" data-k="3">3</button>
+      <button class="ik" data-k="4">4</button><button class="ik" data-k="5">5</button><button class="ik" data-k="6">6</button>
+      <button class="ik" data-k="7">7</button><button class="ik" data-k="8">8</button><button class="ik" data-k="9">9</button>
+      <button class="ik" data-k="*">*</button><button class="ik" data-k="0">0</button><button class="ik" data-k="#">#</button>
+    </div>
+  </div>
+
+  <!-- Download toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Download the real app -->
+  <a class="dl-bar" href="https://github.com/kavinagarwalagarwal-coder/dotphone/releases/latest/download/dotphone.apk" target="_blank" rel="noopener">Get the real app ↓</a>
 
   <script src="script.js"></script>
 </body>
