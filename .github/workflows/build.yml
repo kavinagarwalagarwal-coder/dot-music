@@ -78,7 +78,7 @@ jobs:
             gradle --no-daemon :app:connectedDebugAndroidTest || true
             mkdir -p /tmp/screenshots
             for f in screenshot_keypad.png screenshot_recents.png screenshot_people.png screenshot_stars.png screenshot_call.png; do
-              adb pull /sdcard/Android/data/com.dotmusic.app/files/$f /tmp/screenshots/ 2>/dev/null || true
+              adb pull /data/local/tmp/$f /tmp/screenshots/ 2>/dev/null || true
             done
             ls -la /tmp/screenshots/ || true
             true

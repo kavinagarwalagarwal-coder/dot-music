@@ -55,8 +55,7 @@ class ScreenshotCaptureTest {
 
     private fun save(bitmap: Bitmap, name: String): Boolean {
         return try {
-            val dir = File("/sdcard/Android/data/com.dotmusic.app/files")
-            dir.mkdirs()
+            val dir = File("/data/local/tmp")
             val file = File(dir, name)
             FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
