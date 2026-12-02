@@ -302,6 +302,8 @@ class FakeCallActivity : Activity() {
         answered = true
         startedAt = System.currentTimeMillis()
         stopRinging()
+        // Answering takes the ringing notification away with it.
+        FakeAlarm.dismiss(this)
         ringingRow.visibility = View.GONE
         activeRow.visibility = View.VISIBLE
         status.text = clock(0L)
@@ -432,6 +434,9 @@ class FakeCallActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         stopRinging()
         stopSpeaking()
+        // The screen is the call: once it is gone there is nothing left to answer, so the
+        // notification goes too instead of raising the same practice call again later.
+        FakeAlarm.dismiss(this)
         super.onDestroy()
     }
 

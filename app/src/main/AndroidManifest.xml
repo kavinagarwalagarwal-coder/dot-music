@@ -77,10 +77,17 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
-        <!-- A call that never happened, for practice or for leaving a conversation. -->
+        <!--
+            A call that never happened, for practice or for leaving a conversation.
+
+            singleTask, because the ring is raised two ways — the notification's full-screen intent
+            for a phone in the background, and a plain launch for one in front — and both must land
+            on the one screen. Two instances rang at once, and cutting the first revealed the second.
+        -->
         <activity
             android:name=".FakeCallActivity"
             android:exported="false"
+            android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
