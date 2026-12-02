@@ -85,7 +85,7 @@ class ScreenshotCaptureTest {
             putExtra("com.dotmusic.app.FAKE_REMINDER", "")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val callScenario = ActivityScenario.launch(intent)
+        val callScenario = ActivityScenario.launch<FakeCallActivity>(intent)
         waitMs(2500)
         callScenario.onActivity { activity ->
             save(capture(activity), "screenshot_call.png")
