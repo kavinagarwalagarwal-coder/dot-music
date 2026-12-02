@@ -77,6 +77,8 @@ jobs:
             adb shell pm grant com.dotmusic.app android.permission.READ_CALL_LOG || true
             gradle --no-daemon :app:connectedDebugAndroidTest --rerun-tasks || true
             mkdir -p /tmp/screenshots
+            echo "--- installed packages ---"
+            adb shell pm list packages | grep -i dotmusic || echo "NO DOTMUSIC PACKAGE"
             echo "--- app data dirs ---"
             adb shell "run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/" ; echo "exit: $?"
             echo "--- cache dir ---"
