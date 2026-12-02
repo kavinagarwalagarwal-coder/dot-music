@@ -446,7 +446,9 @@ class DialerActivity : Activity() {
         all.forEachIndexed { i, view -> view.visibility = if (i == index) View.VISIBLE else View.GONE }
         updateDock(index)
         if (::letterRail.isInitialized) {
-            letterRail.visibility = if (index == PAGE_CONTACTS && !peopleGrid) View.VISIBLE else View.GONE
+            val typing = ::search.isInitialized && !search.text.isNullOrEmpty()
+            letterRail.visibility =
+                if (index == PAGE_CONTACTS && !peopleGrid && !typing) View.VISIBLE else View.GONE
         }
         val target = all[index]
         target.animate().cancel()
@@ -513,6 +515,7 @@ class DialerActivity : Activity() {
             setOnClickListener {
                 if (number.isNotEmpty()) {
                     Glass.tap(this)
+                    Glass.buzz(this)
                     number.deleteCharAt(number.lastIndex)
                     refreshNumber()
                 }
@@ -643,8 +646,10 @@ class DialerActivity : Activity() {
         if (digit == "0") setOnLongClickListener { tap(this, "+"); true }
     }
 
+    /** A keypad key: the press ripple, and the buzz the vibration setting is for. */
     private fun tap(key: View, digit: String) {
         Glass.tap(key)
+        Glass.buzz(key)
         number.append(digit)
         refreshNumber()
     }
@@ -1833,6 +1838,8 @@ class DialerActivity : Activity() {
         sheet = null
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         open.animate().alpha(0f).setDuration(160).withEndAction { root.removeView(open) }.start()
+        // A number left on the keypad gets its save row back once the card is gone.
+        syncNewContact()
     }
 
     private fun updateBadge() {

@@ -152,46 +152,54 @@ object Contacts {
         val key: String get() = Store.key(number)
     }
 
+    /**
+     * The call log, newest first. The SIM label is not a column on every phone, and asking a
+     * provider for a column it does not have throws, so the wider query is tried first and the
+     * plain one used when it is refused: a label is never worth an empty call list.
+     */
     fun recents(context: Context, limit: Int = 80): List<Recent> {
+        val plain = arrayOf(
+            android.provider.CallLog.Calls.NUMBER,
+            android.provider.CallLog.Calls.CACHED_NAME,
+            android.provider.CallLog.Calls.TYPE,
+            android.provider.CallLog.Calls.DATE,
+            android.provider.CallLog.Calls.CACHED_PHOTO_URI,
+            android.provider.CallLog.Calls.DURATION
+        )
+        return read(context, plain + "phone_account_label", limit)
+            ?: read(context, plain, limit)
+            ?: emptyList()
+    }
+
+    /** One pass over the call log, or null when the phone refused the query outright. */
+    private fun read(context: Context, columns: Array<String>, limit: Int): List<Recent>? = runCatching {
         val out = ArrayList<Recent>()
-        runCatching {
-            context.contentResolver.query(
-                android.provider.CallLog.Calls.CONTENT_URI,
-                arrayOf(
-                    android.provider.CallLog.Calls.NUMBER,
-                    android.provider.CallLog.Calls.CACHED_NAME,
-                    android.provider.CallLog.Calls.TYPE,
-                    android.provider.CallLog.Calls.DATE,
-                    android.provider.CallLog.Calls.CACHED_PHOTO_URI,
-                    android.provider.CallLog.Calls.DURATION,
-                    // The label of the SIM the call went through; the constant is newer than
-                    // minSdk, so the column is asked for by name and skipped when absent.
-                    "phone_account_label"
-                ),
-                null, null, "${android.provider.CallLog.Calls.DATE} DESC"
-            )?.use { cursor ->
-                val numberIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.NUMBER)
-                val nameIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_NAME)
-                val typeIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.TYPE)
-                val dateIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.DATE)
-                val photoIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_PHOTO_URI)
-                val durationIndex = cursor.getColumnIndex(android.provider.CallLog.Calls.DURATION)
-                val simIndex = cursor.getColumnIndex("phone_account_label")
-                while (cursor.moveToNext() && out.size < limit) {
-                    val number = cursor.getString(numberIndex).orEmpty()
-                    if (number.isBlank()) continue
-                    out += Recent(
-                        name = cursor.getString(nameIndex).orEmpty(),
-                        number = number,
-                        type = cursor.getInt(typeIndex),
-                        date = cursor.getLong(dateIndex),
-                        photoUri = cursor.getString(photoIndex),
-                        duration = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L,
-                        sim = if (simIndex >= 0) cursor.getString(simIndex)?.takeUnless { it.isBlank() } else null
-                    )
-                }
+        context.contentResolver.query(
+            android.provider.CallLog.Calls.CONTENT_URI,
+            columns,
+            null, null, "${android.provider.CallLog.Calls.DATE} DESC"
+        )?.use { cursor ->
+            val numberIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.NUMBER)
+            val nameIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_NAME)
+            val typeIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.TYPE)
+            val dateIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.DATE)
+            val photoIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_PHOTO_URI)
+            val durationIndex = cursor.getColumnIndex(android.provider.CallLog.Calls.DURATION)
+            val simIndex = cursor.getColumnIndex("phone_account_label")
+            while (cursor.moveToNext() && out.size < limit) {
+                val number = cursor.getString(numberIndex).orEmpty()
+                if (number.isBlank()) continue
+                out += Recent(
+                    name = cursor.getString(nameIndex).orEmpty(),
+                    number = number,
+                    type = cursor.getInt(typeIndex),
+                    date = cursor.getLong(dateIndex),
+                    photoUri = cursor.getString(photoIndex),
+                    duration = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L,
+                    sim = if (simIndex >= 0) cursor.getString(simIndex)?.takeUnless { it.isBlank() } else null
+                )
             }
         }
-        return out
-    }
+        out
+    }.getOrNull()
 }

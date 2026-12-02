@@ -229,23 +229,22 @@ object Glass {
      */
     var tapListener: ((View) -> Unit)? = null
 
-    /** Press feedback: the light tap the whole app uses, and the vibration setting's own buzz. */
+    /** Press feedback: the light tap the whole app uses. Only the keypad adds its own buzz. */
     fun tap(v: View) {
         if (Store.hapticsEnabled(v.context)) {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
         }
-        if (Store.vibrationEnabled(v.context)) buzz(v)
         tapListener?.invoke(v)
     }
 
-    /** A short, soft buzz, so the vibration setting is felt on every key and row. */
+    /** A short, soft buzz: the keypad's own answer to the vibration setting. */
+    @Suppress("DEPRECATION")
     fun buzz(v: View) {
         runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val manager = v.context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager
                 manager.defaultVibrator
             } else {
-                @Suppress("DEPRECATION")
                 v.context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
             }
             if (vibrator.hasVibrator()) {

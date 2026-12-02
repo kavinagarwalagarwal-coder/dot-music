@@ -63,13 +63,15 @@ object FakeAlarm {
         return plans(context).filter { it.at > now }.sortedBy { it.at }
     }
 
-    /** Cancels one waiting practice call, by the minute it was set for. */
+    /**
+     * Cancels one waiting practice call by the minute it was set for. Only a call still ahead can
+     * be cancelled, so no notification is showing and none needs to be taken down.
+     */
     fun cancel(context: Context, at: Long) {
         val plan = plans(context).firstOrNull { it.at == at } ?: return
         context.getSystemService(AlarmManager::class.java)
             ?.cancel(pendingIntent(context, plan.caller, plan.reminder, at))
         write(context, plans(context).filter { it.at != at })
-        dismiss(context)
     }
 
     /** Brings the call screen up now, with the reminder attached. */
