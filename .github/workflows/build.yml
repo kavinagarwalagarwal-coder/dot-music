@@ -78,7 +78,7 @@ jobs:
             gradle --no-daemon :app:connectedDebugAndroidTest --rerun-tasks || true
             mkdir -p /tmp/screenshots
             echo "--- app data dirs ---"
-            adb shell run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/ 2>/dev/null || true
+            adb shell "run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/" ; echo "exit: $?"
             echo "--- cache dir ---"
             adb shell run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/cache/ 2>/dev/null || true
             echo "--- debug.txt ---"
