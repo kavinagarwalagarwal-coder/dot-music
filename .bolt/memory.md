@@ -2,13 +2,13 @@
 
 ## Product intent & audience
 
-- Android music player app called **Dot Music**
+- Android phone app called **Dot Phone**
 - Features: full-screen player, background playback, notification listener (follows other music apps), live wallpaper, Quick Settings tile, 4 home-screen widgets, "For You" panel
-- Part of a family of "Dot"-prefixed apps (a stale "Dot Dialer" manifest was previously mixed in)
+- Part of a family of "Dot"-prefixed apps
 
 ## Brand personality & voice
 
-- "Dot" naming convention across components and UI (DotPlayerActivity, DotUi, DotWallpaper, Dot Music)
+- "Dot" naming convention across components and UI (DotPlayerActivity, DotUi, DotWallpaper, Dot Phone)
 
 ## Visual design & UX direction
 
@@ -21,7 +21,7 @@
 
 - **Stack**: Kotlin, Android. AGP 8.13.2, Kotlin 2.3.10, compileSdk 36, Gradle 8.13 — all version-compatible
 - **Build**: Release uses R8 minification/resource shrinking; ProGuard keep rules needed
-- **Manifest rewrite**: `AndroidManifest.xml` was a stale Dot Dialer manifest declaring only `DialerActivity`. Rewrote to declare all Dot Music components: DotPlayerActivity, MainActivity, MusicListener (NotificationListenerService), PlaybackService (foreground media), DotWallpaper (live wallpaper), Quick Settings tile, WidgetActionReceiver, 4 widgets. Added permissions: internet, notification listener access, foreground media playback, audio visualizer
+- **Manifest rewrite**: `AndroidManifest.xml` was a stale Dot Dialer manifest declaring only `DialerActivity`. Rewrote to declare the Dot Phone components. Added permissions: internet, notification listener access, foreground media playback, audio visualizer
 - **Environment constraint**: No Java/Android SDK or Gradle in dev environment; builds cannot be run locally, fixes are made by code inspection
 - Tests launch player activity and inflate widgets; old manifest didn't expose these, causing failures
 

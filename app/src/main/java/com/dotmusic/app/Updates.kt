@@ -17,10 +17,10 @@ import java.util.concurrent.Executors
  * unless it is a system app.
  */
 object Updates {
-    private const val REPO = "kavinagarwalagarwal-coder/dot-music"
+    private const val REPO = "kavinagarwalagarwal-coder/dotphone"
     private const val TAG = "latest"
     private const val INFO = "https://github.com/$REPO/releases/download/$TAG/update.json"
-    private const val APK = "https://github.com/$REPO/releases/download/$TAG/dot-music.apk"
+    private const val APK = "https://github.com/$REPO/releases/download/$TAG/dotphone.apk"
     const val ACTION_INSTALLED = "com.dotmusic.app.INSTALL_RESULT"
 
     private val io = Executors.newSingleThreadExecutor { r ->
@@ -53,12 +53,12 @@ object Updates {
 
     /** Downloaded into the cache; the installer reads it from there. */
     fun download(c: Context): File {
-        val apk = File(c.cacheDir, "dot-music.apk")
+        val apk = File(c.cacheDir, "dotphone.apk")
         Net.download(APK, apk)
         return apk
     }
 
-    /** Android only lets apps install packages if you allowed Dot Music to. */
+    /** Android only lets apps install packages if you allowed Dot Phone to. */
     fun canInstall(c: Context) = c.packageManager.canRequestPackageInstalls()
 
     /** Hand the APK to the system installer, which asks for confirmation. */
@@ -69,7 +69,7 @@ object Updates {
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
-                session.openWrite("dot-music.apk", 0, apk.length()).use { out ->
+                session.openWrite("dotphone.apk", 0, apk.length()).use { out ->
                     apk.inputStream().use { it.copyTo(out) }
                     session.fsync(out)
                 }

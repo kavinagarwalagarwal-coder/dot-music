@@ -1,4 +1,4 @@
-name: Build Dot Music
+name: Build Dot Phone
 
 on:
   push:
@@ -47,11 +47,11 @@ jobs:
             echo "::error title=Gradle build failed::${summary:0:3800}"
             exit 1
           }
-          cp app/build/outputs/apk/release/app-release.apk dot-music.apk
+          cp app/build/outputs/apk/release/app-release.apk dotphone.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: dot-music-apk
-          path: dot-music.apk
+          name: dotphone-apk
+          path: dotphone.apk
 
   emulator:
     runs-on: ubuntu-latest
@@ -93,7 +93,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dot-music-apk
+          name: dotphone-apk
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -101,7 +101,7 @@ jobs:
           VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           # The app fetches this to see whether a newer build exists.
-          printf '{"versionCode":%s,"versionName":"%s","apk":"dot-music.apk"}' "$VERSION_CODE" "$VERSION_NAME" > update.json
+          printf '{"versionCode":%s,"versionName":"%s","apk":"dotphone.apk"}' "$VERSION_CODE" "$VERSION_NAME" > update.json
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest dot-music.apk update.json --title "Dot Music (latest build)" \
-            --notes "Version ${VERSION_NAME}, built from ${GITHUB_SHA::7}. In Dot Music open settings and tap Check for updates to install it in place."
+          gh release create latest dotphone.apk update.json --title "Dot Phone (latest build)" \
+            --notes "Version ${VERSION_NAME}, built from ${GITHUB_SHA::7}. In Dot Phone open settings and tap Check for updates to install it in place."

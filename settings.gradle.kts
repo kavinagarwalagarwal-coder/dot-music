@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DotMusic"
+rootProject.name = "DotPhone"
 include(":app")
