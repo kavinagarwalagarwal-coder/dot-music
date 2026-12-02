@@ -73,13 +73,14 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
+            set -e
+            gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell pm grant com.dotmusic.app android.permission.READ_CONTACTS || true
             adb shell pm grant com.dotmusic.app android.permission.READ_CALL_LOG || true
-            gradle --no-daemon :app:connectedDebugAndroidTest --rerun-tasks || true
+            adb shell am instrument -w -r com.dotmusic.app.test/androidx.test.runner.AndroidJUnitRunner || true
             mkdir -p /tmp/screenshots
-            echo "--- installed packages ---"
-            adb shell pm list packages | grep -iE "dot|music" || echo "NO MATCHING PACKAGE"
-            adb shell pm list packages | head -20
             echo "--- app data dirs ---"
             adb shell "run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/" ; echo "exit: $?"
             echo "--- cache dir ---"
