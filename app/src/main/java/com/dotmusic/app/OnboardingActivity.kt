@@ -16,8 +16,8 @@ import android.widget.TextView
 
 /**
  * First run, and every run until it is finished: what Dot is, why it wants to be the phone app,
- * the two permissions it needs, and how the dots should look. There is no skip button; the tour is
- * the only way into the dialer.
+ * the two permissions it needs, how the dots should look, and how to ring yourself for a practice
+ * call. There is no skip button; the tour is the only way into the dialer.
  */
 class OnboardingActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -100,7 +100,7 @@ class OnboardingActivity : Activity() {
             gravity = Gravity.CENTER
         }
         column.addView(steps, LinearLayout.LayoutParams(-1, dp(24f)).apply { topMargin = dp(14f) })
-        repeat(4) { i ->
+        repeat(5) { i ->
             val dot = View(this).apply {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -113,7 +113,7 @@ class OnboardingActivity : Activity() {
     }
 
     private fun show(index: Int) {
-        step = index.coerceIn(0, 3)
+        step = index.coerceIn(0, 4)
         steps.children().forEachIndexed { i, view ->
             (view.background as? android.graphics.drawable.GradientDrawable)?.setColor(
                 if (i <= step) Glass.INK else Glass.withAlpha(Color.WHITE, 50)
@@ -153,7 +153,7 @@ class OnboardingActivity : Activity() {
                 }
                 primary(getString(R.string.continue_label)) { show(3) }
             }
-            else -> {
+            3 -> {
                 heading.text = getString(R.string.onboard_style_title)
                 body.text = getString(R.string.onboard_style_body)
                 record.showInfo = false
@@ -163,6 +163,12 @@ class OnboardingActivity : Activity() {
                 record.relayout()
                 actions.addView(styleRow())
                 primary(getString(R.string.start)) { finishTour() }
+            }
+            4 -> {
+                heading.text = getString(R.string.onboard_practice_title)
+                body.text = getString(R.string.onboard_practice_body)
+                primary(getString(R.string.start)) { finishTour() }
+                secondary(getString(R.string.onboard_practice_try)) { openPractice() }
             }
         }
         heading.alpha = 0f
@@ -258,6 +264,14 @@ class OnboardingActivity : Activity() {
             sync()
         }
         layoutParams = LinearLayout.LayoutParams(-1, dp(50f)).apply { bottomMargin = dp(8f) }
+    }
+
+    /**
+     * The tour leaves the practice-call planner over itself, so the last step is still there to
+     * finish when they come back out of it.
+     */
+    private fun openPractice() {
+        startActivity(FakeCallPlanActivity.intent(this, ""))
     }
 
     private fun finishTour() {
