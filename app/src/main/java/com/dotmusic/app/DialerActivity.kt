@@ -2,6 +2,7 @@ package com.dotmusic.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -15,6 +16,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -80,6 +82,15 @@ class DialerActivity : Activity() {
     private var logFilter = 0
     private var peopleGrid = false
     private val filterViews = ArrayList<TextView>()
+    private lateinit var saveContact: TextView
+    private lateinit var clearMissed: TextView
+    private lateinit var letterRail: LinearLayout
+    private lateinit var contactsScroll: ScrollView
+    private lateinit var dupeChip: TextView
+    private val letterAnchors = LinkedHashMap<Char, View>()
+    private val numberHistory = ArrayList<Pair<TextView, String>>()
+    private var lookingUp = false
+    private var dupesOnly = false
     private val systemPhotos = android.util.LruCache<String, Bitmap>(48)
 
     private val density get() = resources.displayMetrics.density
@@ -199,6 +210,7 @@ class DialerActivity : Activity() {
         pages.addView(contactsPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(starsPage, FrameLayout.LayoutParams(-1, -1))
         content.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
+        buildRail()
         buildDock()
         clearDock()
         return root
@@ -433,6 +445,9 @@ class DialerActivity : Activity() {
         val all = listOf(keypadPage, recentsPage, contactsPage, starsPage)
         all.forEachIndexed { i, view -> view.visibility = if (i == index) View.VISIBLE else View.GONE }
         updateDock(index)
+        if (::letterRail.isInitialized) {
+            letterRail.visibility = if (index == PAGE_CONTACTS && !peopleGrid) View.VISIBLE else View.GONE
+        }
         val target = all[index]
         target.animate().cancel()
         if (changed) {
@@ -477,6 +492,8 @@ class DialerActivity : Activity() {
         display.maxLines = 1
         display.ellipsize = TextUtils.TruncateAt.START
         display.contentDescription = getString(R.string.phone_number)
+        // Holding the number is how a copied number gets onto the keypad.
+        display.setOnLongClickListener { pasteNumber() }
         matched = Glass.text(this, "", 10f, Glass.RED, dot = true, spacing = 0.12f)
         matched.maxLines = 1
         matched.ellipsize = TextUtils.TruncateAt.END
@@ -508,6 +525,25 @@ class DialerActivity : Activity() {
         }
         card.addView(erase, LinearLayout.LayoutParams(dp(48f), dp(48f)))
         page.addView(card, LinearLayout.LayoutParams(-1, dp(78f)))
+
+        saveContact = Glass.text(this, getString(R.string.save_contact), 13f, Glass.MUTED, medium = true).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            background = Glass.panel(this@DialerActivity, 999f)
+            setPadding(dp(16f), 0, dp(16f), 0)
+            Motion.press(this, 0.96f)
+            setOnClickListener {
+                Glass.tap(this)
+                val typed = number.toString()
+                if (typed.isNotEmpty()) saveAsContact(typed)
+            }
+        }
+        page.addView(saveContact, LinearLayout.LayoutParams(-2, dp(34f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(8f)
+        })
 
         defaultBanner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -593,11 +629,14 @@ class DialerActivity : Activity() {
         if (digit == "1") setOnLongClickListener {
             Glass.tap(this)
             val sd = Store.speedDial(this@DialerActivity)
-            if (sd != null) {
-                Toast.makeText(this@DialerActivity, R.string.speed_dial, Toast.LENGTH_SHORT).show()
-                dialTarget(sd)
-            } else {
-                dialTarget("1")
+            val voicemail = Store.voicemail(this@DialerActivity)
+            when {
+                sd != null -> {
+                    DotToast.show(this@DialerActivity, getString(R.string.speed_dial))
+                    dialTarget(sd)
+                }
+                voicemail != null -> dialTarget(voicemail)
+                else -> dialTarget("1")
             }
             true
         }
@@ -619,7 +658,44 @@ class DialerActivity : Activity() {
         activeMatch = null
         showMatched("")
         avatar.visibility = View.GONE
+        // The save row waits for the lookup to settle, so it never flashes past a match.
+        lookingUp = text.filter { it.isDigit() }.length >= 3
+        syncNewContact()
         if (text.isNotEmpty()) lookupName(text)
+    }
+
+    /** Offers a new contact only once a lookup has finished and nothing matched. */
+    private fun syncNewContact() {
+        if (!::saveContact.isInitialized) return
+        val digits = number.filter { it.isDigit() }
+        val show = !lookingUp && activeMatch == null && digits.length >= 3 && sheet == null
+        saveContact.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    /** Hands the typed number to the address book, instead of asking for it to be typed again. */
+    private fun saveAsContact(typed: String) {
+        val insert = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+            type = ContactsContract.RawContacts.CONTENT_TYPE
+            putExtra(ContactsContract.Intents.Insert.PHONE, typed)
+        }
+        runCatching { startActivity(insert) }
+            .onFailure { DotToast.show(this, getString(R.string.save_contact_failed)) }
+    }
+
+    /** Long-pressing the number puts whatever was copied onto the keypad. */
+    private fun pasteNumber(): Boolean {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return false
+        val clip = clipboard.primaryClip ?: return false
+        if (clip.itemCount <= 0) return false
+        val copied = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        val cleaned = copied.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        if (cleaned.isEmpty()) return false
+        number.setLength(0)
+        number.append(cleaned)
+        refreshNumber()
+        showPage(PAGE_KEYPAD)
+        Glass.tap(display)
+        return true
     }
 
     /** The matched name eases in under the number instead of blinking into place. */
@@ -641,6 +717,9 @@ class DialerActivity : Activity() {
             t9Search(text, token)
         } else if (digitsOnly.isNotEmpty()) {
             fallbackNumberLookup(text, token)
+        } else {
+            lookingUp = false
+            syncNewContact()
         }
     }
 
@@ -691,6 +770,8 @@ class DialerActivity : Activity() {
             showMatched("")
             avatar.visibility = View.GONE
         }
+        lookingUp = false
+        syncNewContact()
     }
 
     private fun fallbackNumberLookup(text: String, token: Int) {
@@ -704,6 +785,8 @@ class DialerActivity : Activity() {
                     showMatched(found.uppercase())
                     showTypedAvatar(Store.key(text))
                 }
+                lookingUp = false
+                syncNewContact()
             }
         }.start()
     }
@@ -757,6 +840,24 @@ class DialerActivity : Activity() {
                 setMargins(if (i == 0) 0 else dp(6f), 0, 0, 0)
             })
         }
+        // Clearing the missed calls belongs where they are listed, not only in the notification.
+        clearMissed = Glass.text(this, getString(R.string.clear_missed), 12f, Glass.MUTED, medium = true).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = Glass.panel(this@DialerActivity, 999f)
+            setPadding(dp(14f), 0, dp(14f), 0)
+            isClickable = true
+            isFocusable = true
+            Motion.press(this, 0.95f)
+            setOnClickListener {
+                Glass.tap(this)
+                MissedCalls.clear(this@DialerActivity)
+                updateBadge()
+                paintFilters()
+                fillRecents()
+            }
+        }
+        bar.addView(clearMissed, LinearLayout.LayoutParams(-2, dp(34f)).apply { leftMargin = dp(10f) })
         paintFilters()
         page.addView(bar, LinearLayout.LayoutParams(-1, -2))
 
@@ -777,6 +878,9 @@ class DialerActivity : Activity() {
             chip.background = if (on) Glass.fill(this, Glass.blend(Glass.CARD, Color.WHITE, 0.2f), 999f)
             else Glass.panel(this, 999f)
             chip.setTextColor(if (on) Glass.INK else Glass.MUTED)
+        }
+        if (::clearMissed.isInitialized) {
+            clearMissed.visibility = if (logFilter == 1 && MissedCalls.countNow > 0) View.VISIBLE else View.GONE
         }
     }
 
@@ -823,15 +927,105 @@ class DialerActivity : Activity() {
         }
         searchRow.addView(layoutToggle, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { leftMargin = dp(8f) })
         page.addView(searchRow, LinearLayout.LayoutParams(-1, -2))
-        val scroll = ScrollView(this).apply {
+
+        // Names saved twice are called out, because two cards for one person is the mistake that
+        // hides a number you thought you had.
+        dupeChip = Glass.text(this, "", 12f, Glass.MUTED, medium = true).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = Glass.panel(this@DialerActivity, 999f)
+            setPadding(dp(14f), 0, dp(14f), 0)
+            isClickable = true
+            isFocusable = true
+            Motion.press(this, 0.95f)
+            setOnClickListener {
+                Glass.tap(this)
+                dupesOnly = !dupesOnly
+                renderPeople(search.text?.toString().orEmpty())
+            }
+        }
+        page.addView(dupeChip, LinearLayout.LayoutParams(-2, dp(32f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(8f)
+        })
+
+        contactsScroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
             clipToPadding = false
         }
         contactsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(contactsList, FrameLayout.LayoutParams(-1, -2))
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
+        contactsScroll.addView(contactsList, FrameLayout.LayoutParams(-1, -2))
+        page.addView(contactsScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12f) })
         return page
+    }
+
+    /** A slim A–Z rail over the list, so a long address book is one tap from any letter. */
+    private fun buildRail() {
+        letterRail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        ('A'..'Z').forEach { letter ->
+            val glyph = Glass.text(this, letter.toString(), 9f, Glass.DIM, dot = true).apply {
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = letter.toString()
+                setOnClickListener {
+                    val anchor = letterAnchors[letter] ?: return@setOnClickListener
+                    Glass.tap(this)
+                    contactsScroll.smoothScrollTo(0, anchor.top)
+                }
+            }
+            letterRail.addView(glyph, LinearLayout.LayoutParams(dp(18f), 0, 1f))
+        }
+        pages.addView(letterRail, FrameLayout.LayoutParams(dp(18f), -1, Gravity.END).apply {
+            topMargin = dp(140f)
+            bottomMargin = dp(110f)
+        })
+    }
+
+    /** The keys of people whose name is saved more than once in the address book. */
+    private fun duplicates(all: List<ContactGroup>): Set<String> {
+        val byName = LinkedHashMap<String, MutableList<String>>()
+        all.forEach { group ->
+            val name = group.name.lowercase().filter { it.isLetterOrDigit() || it == ' ' }.trim()
+            if (name.isEmpty()) return@forEach
+            byName.getOrPut(name) { ArrayList() } += group.key
+        }
+        val out = HashSet<String>()
+        byName.values.filter { it.size > 1 }.forEach { out += it }
+        return out
+    }
+
+    /** Fills each number's second line with that number's own calls, off the UI thread. */
+    private fun loadHistory() {
+        val wanted = ArrayList<Pair<String, TextView>>()
+        numberHistory.forEach { (view, raw) -> wanted += Store.key(raw) to view }
+        if (wanted.isEmpty()) return
+        Thread {
+            val rows = Contacts.recents(this, 600)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                wanted.forEach { (key, view) ->
+                    val text = historyText(rows.filter { Store.key(it.number) == key })
+                    view.text = text
+                    view.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                }
+            }
+        }.start()
+    }
+
+    /** How often a number was called and when last; empty for a number with no calls yet. */
+    private fun historyText(rows: List<Contacts.Recent>): String {
+        if (rows.isEmpty()) return ""
+        val last = rows.maxByOrNull { it.date } ?: rows.first()
+        val whenText = DateUtils.getRelativeTimeSpanString(
+            last.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+        ).toString()
+        return resources.getQuantityString(R.plurals.number_calls, rows.size, rows.size, whenText)
     }
 
     private fun fillRecents() {
@@ -886,6 +1080,8 @@ class DialerActivity : Activity() {
         entered: ArrayList<View>
     ) {
         if (items.isEmpty()) return
+        // A SIM name only earns its place when the phone has more than one SIM to name.
+        val sims = rows.mapNotNull { it.sim }.distinct()
         val heading = Glass.section(this, label).apply {
             setPadding(dp(6f), dp(4f), 0, dp(10f))
         }
@@ -897,16 +1093,21 @@ class DialerActivity : Activity() {
             val missed = recent.type == android.provider.CallLog.Calls.MISSED_TYPE ||
                 recent.type == android.provider.CallLog.Calls.REJECTED_TYPE
             val name = recent.name.ifBlank { recent.number }
-            val detail = "${typeLabel(recent.type)}${if (count > 1) " · $count" else ""} · " +
-                DateUtils.getRelativeTimeSpanString(
-                    recent.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
-                )
+            val parts = ArrayList<String>()
+            parts += typeLabel(recent.type)
+            if (count > 1) parts += count.toString()
+            if (!missed && recent.duration > 0) parts += durationText(recent.duration)
+            if (sims.size > 1) recent.sim?.let { parts += it }
+            parts += DateUtils.getRelativeTimeSpanString(
+                recent.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+            ).toString()
             cards += row(
                 avatarFor(recent.key, name, recent.photoUri, dp(44f)),
-                name, detail,
+                name, parts.joinToString(" · "),
                 if (missed) Glass.RED else Glass.INK,
                 onClick = { dial(recent.number) },
-                onLong = { putNumber(recent.number) }
+                // A missed call is the one you text, not the one you put back on the keypad.
+                onLong = { if (missed) message(recent.number) else putNumber(recent.number) }
             )
         }
         grouped(cards, recentsList)
@@ -942,18 +1143,56 @@ class DialerActivity : Activity() {
                 (digits.isNotEmpty() && it.numbers.any { num -> num.filter { c -> c.isDigit() }.contains(digits) })
         }
         if (shown.isEmpty()) { contactsList.addView(empty(getString(R.string.no_contacts))); return }
-        if (peopleGrid) { renderPeopleGrid(shown); return }
+        if (peopleGrid) {
+            if (::letterRail.isInitialized) letterRail.visibility = View.GONE
+            if (::dupeChip.isInitialized) dupeChip.visibility = View.GONE
+            renderPeopleGrid(shown)
+            return
+        }
+        val dupes = duplicates(shown)
+        if (::dupeChip.isInitialized) {
+            if (dupes.isEmpty()) {
+                dupesOnly = false
+                dupeChip.visibility = View.GONE
+            } else {
+                dupeChip.text = getString(R.string.possible_duplicates, dupes.size)
+                dupeChip.setTextColor(if (dupesOnly) Glass.INK else Glass.MUTED)
+                dupeChip.background = if (dupesOnly) {
+                    Glass.fill(this, Glass.blend(Glass.CARD, Color.WHITE, 0.2f), 999f)
+                } else {
+                    Glass.panel(this, 999f)
+                }
+                dupeChip.visibility = View.VISIBLE
+            }
+        }
+        // The rail is only useful on a long list that no query has narrowed down.
+        if (::letterRail.isInitialized) {
+            letterRail.visibility = if (search.text.isNullOrEmpty()) View.VISIBLE else View.GONE
+        }
+        letterAnchors.clear()
+        val sections = LinkedHashMap<Char, MutableList<View>>()
         val cards = ArrayList<View>()
-        shown.take(80).forEach { group ->
+        shown.take(80).filter { !dupesOnly || it.key in dupes }.forEach { group ->
             val numbersText = group.numbers.distinct().joinToString(", ") { it }
-            cards += row(
+            val initial = group.name.trim().firstOrNull()?.uppercaseChar() ?: '#'
+            val letter = if (initial in 'A'..'Z') initial else '#'
+            val line = row(
                 avatarFor(group.key, group.name, group.photoUri, dp(44f)),
                 group.name, numbersText, Glass.INK,
                 onClick = { openGroup(group) },
                 onLong = { dialTarget(group.mainNumber) }
             )
+            sections.getOrPut(letter) { ArrayList() } += line
+            cards += line
         }
-        grouped(cards, contactsList)
+        sections.forEach { (letter, rows) ->
+            val header = Glass.section(this, letter.toString()).apply {
+                setPadding(dp(8f), dp(14f), 0, dp(6f))
+            }
+            contactsList.addView(header, LinearLayout.LayoutParams(-1, -2))
+            letterAnchors[letter] = header
+            grouped(rows, contactsList)
+        }
         Motion.enterAll(cards.take(12))
     }
 
@@ -978,6 +1217,16 @@ class DialerActivity : Activity() {
         Motion.enterAll(lines, 26, 12f)
     }
 
+    /** How long a call lasted, the way a phone shows it: 42s, 3m 05s, 1h 12m. */
+    private fun durationText(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0L)
+        return when {
+            s < 60 -> "${s}s"
+            s < 3600 -> "${s / 60}m ${(s % 60).toString().padStart(2, '0')}s"
+            else -> "${s / 3600}h ${((s % 3600) / 60).toString().padStart(2, '0')}m"
+        }
+    }
+
     private fun missedType(type: Int) = type == android.provider.CallLog.Calls.MISSED_TYPE ||
         type == android.provider.CallLog.Calls.REJECTED_TYPE ||
         type == android.provider.CallLog.Calls.BLOCKED_TYPE
@@ -999,9 +1248,13 @@ class DialerActivity : Activity() {
             return
         }
         val starred = Store.starred(this)
+        val rank = HashMap<String, Int>()
+        starOrderNow().forEachIndexed { i, key -> rank[key] = i }
         val favourites = cached.filter { starred.contains(it.key) }
+            .sortedWith(compareBy<ContactGroup>({ rank[it.key] ?: Int.MAX_VALUE }, { it.name.lowercase() }))
         if (favourites.isEmpty()) {
-            starsGrid.addView(empty(getString(R.string.no_stars)))
+            // A dead end is not a hint: tapping it puts you where you can star someone.
+            starsGrid.addView(emptyAction(getString(R.string.no_stars)) { showPage(PAGE_CONTACTS) })
             return
         }
         val lines = ArrayList<View>()
@@ -1023,6 +1276,43 @@ class DialerActivity : Activity() {
         Motion.enterAll(lines, 34, 12f)
     }
 
+    /** The stars in the order they were put in, with anyone new added at the end. */
+    private fun starOrderNow(): MutableList<String> {
+        val starred = Store.starred(this)
+        val known = groups.orEmpty().filter { starred.contains(it.key) }.map { it.key }
+        val stored = Store.starOrder(this).filter { starred.contains(it) }
+        return (stored + known.filter { it !in stored }).toMutableList()
+    }
+
+    /** Holds on a star to move it one place earlier or later, so the order is yours. */
+    private fun reorderStar(group: ContactGroup) {
+        val order = starOrderNow()
+        val index = order.indexOf(group.key)
+        if (index < 0) return
+        val labels = ArrayList<String>()
+        val moves = ArrayList<Int>()
+        if (index > 0) {
+            labels += getString(R.string.move_earlier)
+            moves += -1
+        }
+        if (index < order.size - 1) {
+            labels += getString(R.string.move_later)
+            moves += 1
+        }
+        if (labels.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle(group.name)
+            .setItems(labels.toTypedArray()) { _, which ->
+                val to = index + moves[which]
+                val next = order.toMutableList()
+                val held = next.removeAt(index)
+                next.add(to, held)
+                Store.setStarOrder(this, next)
+                fillStars()
+            }
+            .show()
+    }
+
     private fun starCell(group: ContactGroup) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
@@ -1040,7 +1330,12 @@ class DialerActivity : Activity() {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6f) })
         setOnClickListener { openGroup(group) }
-        setOnLongClickListener { dialTarget(group.mainNumber); true }
+        // Holding a star is how the favourites are put in order, instead of the address book's.
+        setOnLongClickListener {
+            Glass.tap(this)
+            reorderStar(group)
+            true
+        }
     }
 
     private fun row(
@@ -1139,6 +1434,19 @@ class DialerActivity : Activity() {
         setPadding(0, dp(28f), 0, dp(28f))
     }
 
+    /** An empty state that is a way out rather than a dead end. */
+    private fun emptyAction(text: String, action: () -> Unit): View {
+        val label = empty(text)
+        label.isClickable = true
+        label.isFocusable = true
+        Motion.press(label, 0.97f)
+        label.setOnClickListener {
+            Glass.tap(label)
+            action()
+        }
+        return label
+    }
+
     private fun typeLabel(type: Int): String = when (type) {
         android.provider.CallLog.Calls.MISSED_TYPE -> getString(R.string.log_missed)
         android.provider.CallLog.Calls.OUTGOING_TYPE -> getString(R.string.log_outgoing)
@@ -1160,6 +1468,7 @@ class DialerActivity : Activity() {
     private fun openGroup(group: ContactGroup) {
         closeSheet()
         activeMatch = null
+        numberHistory.clear()
         val overlay = FrameLayout(this).apply {
             background = android.graphics.drawable.ColorDrawable(Glass.BG)
             isClickable = true
@@ -1301,7 +1610,7 @@ class DialerActivity : Activity() {
         tools.addView(tool(getString(R.string.copy)) {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText(getString(R.string.phone_number), group.mainNumber))
-            Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+            DotToast.show(this, getString(R.string.copied))
         }, LinearLayout.LayoutParams(0, dp(46f), 1f).apply { setMargins(dp(4f), dp(8f), dp(4f), 0) })
         card.addView(tools, LinearLayout.LayoutParams(-1, -2))
 
@@ -1316,9 +1625,7 @@ class DialerActivity : Activity() {
             if (blockedNow) Glass.INK else Glass.RED,
             {
                 val on = Store.toggleBlocked(this@DialerActivity, group.mainKey)
-                Toast.makeText(
-                    this, if (on) R.string.blocked_toast else R.string.unblocked_toast, Toast.LENGTH_SHORT
-                ).show()
+                DotToast.show(this, getString(if (on) R.string.blocked_toast else R.string.unblocked_toast))
                 openGroup(group)
             }
         )
@@ -1358,6 +1665,7 @@ class DialerActivity : Activity() {
         page.animate().alpha(1f).translationY(0f)
             .setDuration(280).setInterpolator(Motion.out).start()
         sheet = overlay
+        loadHistory()
 
         // The address-book photo is turned into dots off the main thread, then fades in.
         val photoUri = group.photoUri
@@ -1383,10 +1691,21 @@ class DialerActivity : Activity() {
             setOnClickListener { Glass.tap(this); dialTarget(raw) }
             setOnLongClickListener { Glass.tap(this); putNumber(raw); true }
         }
-        line.addView(Glass.text(this, raw, 15f, Glass.INK).apply {
+        // Every number keeps its own second line, filled with that number's calls once they load.
+        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        stack.addView(Glass.text(this, raw, 15f, Glass.INK).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        val history = Glass.text(this, "", 11.5f, Glass.DIM).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(3f), 0, 0)
+            visibility = View.GONE
+        }
+        stack.addView(history)
+        numberHistory += history to raw
+        line.addView(stack, LinearLayout.LayoutParams(0, -2, 1f))
         if (primary) {
             line.addView(Glass.label(this, getString(R.string.primary)), LinearLayout.LayoutParams(-2, -2).apply {
                 rightMargin = dp(10f)
@@ -1551,14 +1870,14 @@ class DialerActivity : Activity() {
         val group = pickingFor ?: return
         val bitmap = ContactPhotos.decode(this, uri)
         if (bitmap == null) {
-            Toast.makeText(this, R.string.photo_failed, Toast.LENGTH_SHORT).show()
+            DotToast.show(this, getString(R.string.photo_failed))
             return
         }
         Thread {
             val saved = ContactPhotos.save(this, group.key, bitmap)
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                if (!saved) Toast.makeText(this, R.string.photo_failed, Toast.LENGTH_SHORT).show()
+                if (!saved) DotToast.show(this, getString(R.string.photo_failed))
                 refreshCurrentPage()
                 openGroup(group)
             }
@@ -1596,7 +1915,7 @@ class DialerActivity : Activity() {
     private fun dialTarget(target: String) {
         val t = target.trim()
         if (t.isEmpty()) {
-            Toast.makeText(this, R.string.need_number, Toast.LENGTH_SHORT).show()
+            DotToast.show(this, getString(R.string.need_number))
             return
         }
         // *#number#* is the practice-call code: it opens the planner instead of placing a call.
@@ -1623,7 +1942,7 @@ class DialerActivity : Activity() {
                 startActivity(Intent(Intent.ACTION_CALL, uri))
             }
         } catch (_: Exception) {
-            Toast.makeText(this, R.string.call_failed, Toast.LENGTH_LONG).show()
+            DotToast.show(this, getString(R.string.call_failed))
         }
     }
 

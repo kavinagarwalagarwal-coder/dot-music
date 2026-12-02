@@ -139,13 +139,15 @@ object Contacts {
         return out
     }
 
-    /** A recently called person, as the call log knows them. */
+    /** A recently called person, as the call log knows them, with how long the call lasted. */
     data class Recent(
         val name: String,
         val number: String,
         val type: Int,
         val date: Long,
-        val photoUri: String?
+        val photoUri: String?,
+        val duration: Long = 0L,
+        val sim: String? = null
     ) {
         val key: String get() = Store.key(number)
     }
@@ -160,7 +162,11 @@ object Contacts {
                     android.provider.CallLog.Calls.CACHED_NAME,
                     android.provider.CallLog.Calls.TYPE,
                     android.provider.CallLog.Calls.DATE,
-                    android.provider.CallLog.Calls.CACHED_PHOTO_URI
+                    android.provider.CallLog.Calls.CACHED_PHOTO_URI,
+                    android.provider.CallLog.Calls.DURATION,
+                    // The label of the SIM the call went through; the constant is newer than
+                    // minSdk, so the column is asked for by name and skipped when absent.
+                    "phone_account_label"
                 ),
                 null, null, "${android.provider.CallLog.Calls.DATE} DESC"
             )?.use { cursor ->
@@ -169,6 +175,8 @@ object Contacts {
                 val typeIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.TYPE)
                 val dateIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.DATE)
                 val photoIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_PHOTO_URI)
+                val durationIndex = cursor.getColumnIndex(android.provider.CallLog.Calls.DURATION)
+                val simIndex = cursor.getColumnIndex("phone_account_label")
                 while (cursor.moveToNext() && out.size < limit) {
                     val number = cursor.getString(numberIndex).orEmpty()
                     if (number.isBlank()) continue
@@ -177,7 +185,9 @@ object Contacts {
                         number = number,
                         type = cursor.getInt(typeIndex),
                         date = cursor.getLong(dateIndex),
-                        photoUri = cursor.getString(photoIndex)
+                        photoUri = cursor.getString(photoIndex),
+                        duration = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L,
+                        sim = if (simIndex >= 0) cursor.getString(simIndex)?.takeUnless { it.isBlank() } else null
                     )
                 }
             }

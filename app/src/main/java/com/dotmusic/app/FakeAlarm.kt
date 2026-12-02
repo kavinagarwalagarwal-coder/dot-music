@@ -12,6 +12,9 @@ import android.os.Build
 /**
  * The scheduled practice call: one exact alarm, then a call notification with a full-screen intent,
  * which is the way a dialer is allowed to raise a call screen from the background.
+ *
+ * Every alarm keeps its own request code, so several can wait at once, and the waiting ones are
+ * remembered on the phone so settings can show and cancel them instead of leaving them hidden.
  */
 object FakeAlarm {
     const val ACTION_RING = "com.dotmusic.app.PRACTICE_RING"
@@ -20,23 +23,53 @@ object FakeAlarm {
 
     private const val CHANNEL = "dot_practice"
     private const val NOTIF_ID = 913
-    private const val REQ_ALARM = 21
     private const val REQ_SCREEN = 22
+    private const val PLANS = "plans"
+    private const val SEP = '\u0001'
 
-    fun schedule(context: Context, caller: String, reminder: String, at: Long) {
+    /** One practice call waiting to ring. */
+    data class Plan(val caller: String, val reminder: String, val at: Long)
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("dot_practice_times", Context.MODE_PRIVATE)
+
+    /** One request code per minute, so two practice calls never replace each other. */
+    private fun code(at: Long) = ((at / 60_000L) % Int.MAX_VALUE).toInt()
+
+    private fun pendingIntent(context: Context, caller: String, reminder: String, at: Long): PendingIntent {
         val ring = Intent(context, FakeCallAlarmReceiver::class.java).apply {
             action = ACTION_RING
             putExtra(EXTRA_CALLER, caller)
             putExtra(EXTRA_REMINDER, reminder)
         }
-        val pending = PendingIntent.getBroadcast(
-            context, REQ_ALARM, ring,
+        return PendingIntent.getBroadcast(
+            context, code(at), ring,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    fun schedule(context: Context, caller: String, reminder: String, at: Long) {
+        val pending = pendingIntent(context, caller, reminder, at)
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         // Exact if the phone allows it, which alarm apps usually do; otherwise a little late is fine.
         runCatching { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending) }
             .onFailure { alarms.set(AlarmManager.RTC_WAKEUP, at, pending) }
+        remember(context, Plan(caller, reminder, at))
+    }
+
+    /** The practice calls still ahead, soonest first. */
+    fun pending(context: Context): List<Plan> {
+        val now = System.currentTimeMillis()
+        return plans(context).filter { it.at > now }.sortedBy { it.at }
+    }
+
+    /** Cancels one waiting practice call, by the minute it was set for. */
+    fun cancel(context: Context, at: Long) {
+        val plan = plans(context).firstOrNull { it.at == at } ?: return
+        context.getSystemService(AlarmManager::class.java)
+            ?.cancel(pendingIntent(context, plan.caller, plan.reminder, at))
+        write(context, plans(context).filter { it.at != at })
+        dismiss(context)
     }
 
     /** Brings the call screen up now, with the reminder attached. */
@@ -70,6 +103,33 @@ object FakeAlarm {
 
     fun dismiss(context: Context) {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+    }
+
+    /** Adds a waiting call to the list the phone remembers, replacing one set for the same minute. */
+    private fun remember(context: Context, plan: Plan) {
+        write(context, plans(context).filter { it.at != plan.at } + plan)
+    }
+
+    private fun plans(context: Context): List<Plan> {
+        val raw = prefs(context).getString(PLANS, "").orEmpty()
+        return raw.split('\n').filter { it.isNotBlank() }.mapNotNull { line ->
+            val parts = line.split(SEP)
+            if (parts.size != 3) return@mapNotNull null
+            val at = parts[2].toLongOrNull() ?: return@mapNotNull null
+            Plan(parts[0], parts[1], at)
+        }
+    }
+
+    /** Drops the calls that have already rung, so the list never grows without bound. */
+    private fun write(context: Context, plans: List<Plan>) {
+        val now = System.currentTimeMillis()
+        val kept = plans.filter { it.at > now - 60_000L }.sortedBy { it.at }
+        val text = kept.joinToString("\n") {
+            val caller = it.caller.replace('\n', ' ')
+            val reminder = it.reminder.replace('\n', ' ')
+            "$caller$SEP$reminder$SEP${it.at}"
+        }
+        prefs(context).edit().putString(PLANS, text).apply()
     }
 
     private fun ensureChannel(context: Context) {

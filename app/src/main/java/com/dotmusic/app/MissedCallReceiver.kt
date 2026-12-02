@@ -18,6 +18,16 @@ class MissedCallReceiver : BroadcastReceiver() {
                 } catch (_: Exception) {}
                 MissedCalls.clear(context)
             }
+            MissedCalls.ACTION_MESSAGE -> {
+                val number = intent.getStringExtra(MissedCalls.EXTRA_NUMBER) ?: return
+                try {
+                    val messageIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
+                    messageIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(messageIntent)
+                } catch (_: Exception) {}
+                // Texting does not return the call, so only the notification goes, not the count.
+                MissedCalls.opened(context)
+            }
         }
     }
 }

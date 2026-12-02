@@ -112,12 +112,17 @@ class VideoCallActivity : Activity() {
             setPadding(dp(16f), 0, dp(6f), 0)
             isClickable = true
         }
-        // Who this call is for, so the address is never the same blank room for everyone.
+        // Who this call is for, and which meeting it is, so the address is never a blank room
+        // and the screen says where it is about to go before the camera comes on.
         val label = listOf(who, digits).filter { it.isNotBlank() }.joinToString(" · ")
-        bar.addView(Glass.text(this, label.ifBlank { getString(R.string.video_call_title) }, 13f, Glass.INK).apply {
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(Glass.text(this, label.ifBlank { getString(R.string.video_call_title) }, 13f, Glass.INK).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        val host = runCatching { Uri.parse(address).host }.getOrNull()?.removePrefix("www.")
+        if (!host.isNullOrBlank()) titles.addView(Glass.label(this, host))
+        bar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(TextView(this).apply {
             text = "✕"
             textSize = 15f
@@ -129,7 +134,7 @@ class VideoCallActivity : Activity() {
             Motion.press(this, 0.92f)
             setOnClickListener { Glass.tap(this); finish() }
         }, LinearLayout.LayoutParams(dp(38f), dp(38f)))
-        root.addView(bar, FrameLayout.LayoutParams(-2, dp(40f), Gravity.TOP or Gravity.END))
+        root.addView(bar, FrameLayout.LayoutParams(-2, dp(46f), Gravity.TOP or Gravity.END))
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             @Suppress("DEPRECATION")

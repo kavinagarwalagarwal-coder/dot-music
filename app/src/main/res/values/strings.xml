@@ -17,6 +17,8 @@
     <string name="need_number">Enter a number first</string>
     <string name="call_failed">Could not place this call. Check the phone permission and try again.</string>
     <string name="no_messaging">No messaging app found</string>
+    <string name="save_contact">Save as new contact</string>
+    <string name="save_contact_failed">No contacts app found</string>
 
     <!-- Phone app role -->
     <string name="make_default">Make Dot your phone app</string>
@@ -27,6 +29,10 @@
     <string name="search_contacts">Search contacts</string>
     <string name="no_contacts">No contacts with numbers</string>
     <string name="no_calls">No calls yet</string>
+    <plurals name="number_calls">
+        <item quantity="one">%1$d call · last %2$s</item>
+        <item quantity="other">%1$d calls · last %2$s</item>
+    </plurals>
     <string name="section_recent">Recent</string>
     <string name="section_older">Older</string>
     <string name="filter_all">All</string>
@@ -35,6 +41,9 @@
     <string name="filter_outgoing">Outgoing</string>
     <string name="layout_toggle">List or grid</string>
     <string name="no_stars">Star someone from their card</string>
+    <string name="possible_duplicates">%1$d possible duplicates</string>
+    <string name="move_earlier">Move earlier</string>
+    <string name="move_later">Move later</string>
     <string name="allow_contacts">Show contacts</string>
     <string name="allow_history">Show call history</string>
     <string name="allow_calls">Place calls</string>
@@ -173,6 +182,10 @@
     <string name="practice_scheduled">Practice call set for %1$s</string>
     <string name="practice_channel">Practice calls</string>
     <string name="practice_channel_desc">Scheduled practice calls, shown like a real incoming call</string>
+    <string name="practice_pending">Practice calls</string>
+    <string name="practice_none">None scheduled</string>
+    <string name="practice_waiting">%1$d waiting</string>
+    <string name="practice_cancelled">Practice call cancelled</string>
     <string name="blocked_numbers">Blocked numbers</string>
     <string name="no_blocked">Nothing blocked</string>
     <string name="blocked_count">%1$d blocked</string>
@@ -220,6 +233,8 @@
     <!-- Updates -->
     <string name="section_updates">Updates</string>
     <string name="check_updates">Check for updates</string>
+    <string name="update_check_note">From the project GitHub release</string>
+    <string name="about_note">Everything stays on this phone</string>
     <string name="version">Version %1$s</string>
     <string name="update_checking">Checking GitHub…</string>
     <string name="update_check_failed">Could not reach GitHub. Check your connection and try again.</string>

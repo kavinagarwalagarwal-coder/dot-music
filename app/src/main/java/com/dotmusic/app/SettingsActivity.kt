@@ -22,6 +22,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** The few things worth choosing in a phone app: what makes the calls, how the dots look, updates. */
 class SettingsActivity : Activity() {
@@ -39,6 +42,8 @@ class SettingsActivity : Activity() {
     private lateinit var phoneRow: LinearLayout
     private lateinit var dotsRow: LinearLayout
     private lateinit var speedDialRow: LinearLayout
+    private lateinit var voicemailRow: LinearLayout
+    private lateinit var practiceRow: LinearLayout
     private lateinit var hapticsRow: LinearLayout
     private lateinit var vibrationRow: LinearLayout
     private lateinit var missedNotificationsRow: LinearLayout
@@ -130,17 +135,24 @@ class SettingsActivity : Activity() {
         list.addView(section(getString(R.string.section_phone)))
         phoneRow = setting(getString(R.string.default_phone), "", "PH") { requestDialerRole() }
         speedDialRow = setting(getString(R.string.speed_dial_desc), speedDialNote(), "1") { pickSpeedDial() }
+        voicemailRow = setting(getString(R.string.voicemail), voicemailNote(), "VM") { pickVoicemail() }
         recordingsRow = setting(getString(R.string.call_recordings), recordingsNote(), "RC") { showRecordings() }
         fakeRow = setting(getString(R.string.fake_call), getString(R.string.fake_call_note), "FC") { pickFakeCall() }
+        practiceRow = setting(getString(R.string.practice_pending), practiceNote(), "PC") { showPracticeCalls() }
         videoRow = setting(getString(R.string.video_calls), videoNote(), "VC") { pickVideoUrl() }
         blockedRow = setting(getString(R.string.blocked_numbers), blockedNote(), "BL") { showBlocked() }
         list.addView(
-            group(phoneRow, speedDialRow, recordingsRow, fakeRow, videoRow, blockedRow, infoLine(getString(R.string.voicemail_longpress)))
+            group(
+                phoneRow, speedDialRow, voicemailRow, recordingsRow, fakeRow, practiceRow,
+                videoRow, blockedRow, infoLine(getString(R.string.voicemail_longpress))
+            )
         )
         rows += phoneRow
         rows += speedDialRow
+        rows += voicemailRow
         rows += recordingsRow
         rows += fakeRow
+        rows += practiceRow
         rows += videoRow
         rows += blockedRow
 
@@ -222,7 +234,7 @@ class SettingsActivity : Activity() {
                 .setMessage(R.string.clear_photos_note)
                 .setPositiveButton(R.string.clear_photos) { _, _ ->
                     ContactPhotos.clearAll(this)
-                    Toast.makeText(this, R.string.photos_cleared, Toast.LENGTH_SHORT).show()
+                    DotToast.show(this, getString(R.string.photos_cleared))
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
@@ -235,12 +247,19 @@ class SettingsActivity : Activity() {
         rows += tour
 
         list.addView(section(getString(R.string.section_updates)))
+        // What is running, and what it is, in one row instead of only inside the update check.
+        val about = setting(
+            getString(R.string.app_name),
+            getString(R.string.version, Updates.installedName(this)),
+            "AB"
+        ) { checkForUpdates() }
         val updates = setting(
             getString(R.string.check_updates),
-            getString(R.string.version, Updates.installedName(this)),
+            getString(R.string.update_check_note),
             "UP"
         ) { checkForUpdates() }
-        list.addView(group(updates))
+        list.addView(group(about, updates, infoLine(getString(R.string.about_note))))
+        rows += about
         rows += updates
         Motion.enterAll(rows, 26, 12f)
 
@@ -302,6 +321,8 @@ class SettingsActivity : Activity() {
         notes[phoneRow]?.text = if (isDefaultDialer()) getString(R.string.is_default_phone) else getString(R.string.make_default)
         notes[dotsRow]?.text = if (Store.whiteDots(this)) getString(R.string.on) else getString(R.string.off)
         notes[speedDialRow]?.text = speedDialNote()
+        notes[voicemailRow]?.text = voicemailNote()
+        notes[practiceRow]?.text = practiceNote()
         notes[hapticsRow]?.text = hapticsNote()
         notes[vibrationRow]?.text = vibrationNote()
         notes[missedNotificationsRow]?.text = missedNotificationsNote()
@@ -435,11 +456,10 @@ class SettingsActivity : Activity() {
         }
         Store.setCallUrl(this, trimmed)
         refreshRows()
-        Toast.makeText(
+        DotToast.show(
             this,
-            if (trimmed.isEmpty()) R.string.video_uses_whatsapp else R.string.video_saved,
-            Toast.LENGTH_SHORT
-        ).show()
+            getString(if (trimmed.isEmpty()) R.string.video_uses_whatsapp else R.string.video_saved)
+        )
     }
 
     private fun faceNote(): String =
@@ -477,7 +497,7 @@ class SettingsActivity : Activity() {
                 Store.toggleBlocked(this, key)
                 dialog.dismiss()
                 refreshRows()
-                Toast.makeText(this, R.string.unblocked_toast, Toast.LENGTH_SHORT).show()
+                DotToast.show(this, getString(R.string.unblocked_toast))
             })
             list.addView(row)
             list.addView(Glass.divider(this))
@@ -645,8 +665,65 @@ class SettingsActivity : Activity() {
         numberPicker(getString(R.string.speed_dial_desc), Store.speedDial(this), { number ->
             Store.setSpeedDial(this, number.ifEmpty { null })
             refreshRows()
-            if (number.isNotEmpty()) Toast.makeText(this, getString(R.string.speed_dial_desc), Toast.LENGTH_SHORT).show()
+            if (number.isNotEmpty()) DotToast.show(this, getString(R.string.speed_dial_desc))
         })
+    }
+
+    /** What long-pressing 1 reaches, so it is not a hidden "1" nobody can change. */
+    private fun voicemailNote(): String =
+        Store.voicemail(this) ?: getString(R.string.speed_dial_none)
+
+    private fun pickVoicemail() {
+        numberPicker(getString(R.string.voicemail), Store.voicemail(this), { number ->
+            Store.setVoicemail(this, number.ifEmpty { null })
+            refreshRows()
+        })
+    }
+
+    private fun practiceNote(): String {
+        val count = FakeAlarm.pending(this).size
+        return if (count == 0) getString(R.string.practice_none)
+        else getString(R.string.practice_waiting, count)
+    }
+
+    /** The practice calls that are still ahead, with a way to cancel each of them in place. */
+    private fun showPracticeCalls() {
+        val plans = FakeAlarm.pending(this)
+        if (plans.isEmpty()) {
+            DotToast.show(this, getString(R.string.practice_none))
+            return
+        }
+        val stamp = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault())
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.practice_pending)
+            .setView(scroll)
+            .setNegativeButton(R.string.close, null)
+            .create()
+        plans.forEach { plan ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            }
+            val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            stack.addView(Glass.text(this@SettingsActivity, stamp.format(Date(plan.at)), 14f, Glass.INK))
+            stack.addView(Glass.text(this, plan.caller, 12f, Glass.MUTED).apply { maxLines = 1 })
+            row.addView(stack, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(recordingAction(getString(R.string.fake_cancel)) {
+                FakeAlarm.cancel(this, plan.at)
+                dialog.dismiss()
+                refreshRows()
+                DotToast.show(this, getString(R.string.practice_cancelled))
+            })
+            list.addView(row)
+            list.addView(Glass.divider(this))
+        }
+        dialog.show()
     }
 
     private fun pickMissedSound() {

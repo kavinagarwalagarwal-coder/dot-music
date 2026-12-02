@@ -85,6 +85,17 @@ object Store {
     fun speedDial(c: Context): String? = prefs(c).getString("speed_dial", null)
     fun setSpeedDial(c: Context, number: String?) = prefs(c).edit().putString("speed_dial", number).apply()
 
+    /** The number long-pressing 1 reaches once no speed dial sits on the key. */
+    fun voicemail(c: Context): String? = prefs(c).getString("voicemail", null)
+    fun setVoicemail(c: Context, number: String?) = prefs(c).edit().putString("voicemail", number).apply()
+
+    /** The order the stars were put in, by contact key, one key per line. */
+    fun starOrder(c: Context): List<String> =
+        prefs(c).getString("star_order", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    fun setStarOrder(c: Context, keys: List<String>) =
+        prefs(c).edit().putString("star_order", keys.joinToString("\n")).apply()
+
     /** How much larger or smaller every label is drawn than its design size. */
     fun fontScale(c: Context): Float = prefs(c).getFloat("font_scale", 1f).coerceIn(0.8f, 1.25f)
     fun setFontScale(c: Context, scale: Float) = prefs(c).edit().putFloat("font_scale", scale).apply()
