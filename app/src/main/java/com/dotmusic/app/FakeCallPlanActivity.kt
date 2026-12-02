@@ -4,9 +4,14 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -36,6 +41,7 @@ class FakeCallPlanActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var timeValue: TextView
     private lateinit var whoValue: TextView
+    private lateinit var greetingValue: TextView
     private lateinit var bigTime: TextView
     private lateinit var timeCard: LinearLayout
     private lateinit var reminderState: TextView
@@ -48,6 +54,7 @@ class FakeCallPlanActivity : Activity() {
     private var minute = -1
     private var who: String? = null
     private var delaySeconds = 0
+    private val handler = Handler(Looper.getMainLooper())
 
     private fun dp(v: Float) = Glass.px(this, v)
 
@@ -145,6 +152,8 @@ class FakeCallPlanActivity : Activity() {
         card.addView(tappableRow(getString(R.string.practice_who), whoLabel(), { openWho() }) { whoValue = it })
         card.addView(Glass.divider(this, dp(14f)))
         card.addView(tappableRow(getString(R.string.practice_when), clock(), { openTime() }) { timeValue = it })
+        card.addView(Glass.divider(this, dp(14f)))
+        card.addView(tappableRow(getString(R.string.practice_greeting), greetingLabel(), { recordGreeting() }) { greetingValue = it })
         card.addView(Glass.divider(this, dp(14f)))
         card.addView(reminderRow())
         reminderFieldRow = buildFieldRow()
@@ -311,15 +320,58 @@ class FakeCallPlanActivity : Activity() {
             textSize = 16f
             setTextColor(Glass.INK)
             setHintTextColor(Glass.DIM)
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            background = Glass.sheet(this@FakeCallPlanActivity, 14f)
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.practice_who)
-            .setMessage(R.string.practice_who_note)
-            .setView(field)
-            .setPositiveButton(R.string.save) { _, _ -> resolveWho(field.text.toString()) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+        }
+        card.addView(Glass.display(this, getString(R.string.practice_who), 22f).apply {
+            setPadding(0, 0, 0, dp(8f))
+        })
+        card.addView(Glass.text(this, getString(R.string.practice_who_note), 13f, Glass.MUTED).apply {
+            setPadding(0, 0, 0, dp(14f))
+            setLineSpacing(dp(3f).toFloat(), 1f)
+        })
+        card.addView(field, LinearLayout.LayoutParams(-1, -2))
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(14f), 0, 0)
+        }
+        val cancel = Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setOnClickListener { Glass.tap(this); dialog.dismiss() }
+        }
+        actions.addView(cancel)
+        val save = TextView(this).apply {
+            text = getString(R.string.save)
+            typeface = Glass.medium(this@FakeCallPlanActivity)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.ON_RED)
+            background = Glass.fill(this@FakeCallPlanActivity, Glass.RED, 18f)
+            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Glass.tap(this)
+                resolveWho(field.text.toString())
+                dialog.dismiss()
+            }
+        }
+        actions.addView(save)
+        card.addView(actions)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@FakeCallPlanActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
     }
 
     private fun resolveWho(raw: String) {
@@ -339,6 +391,159 @@ class FakeCallPlanActivity : Activity() {
                 whoValue.text = whoLabel()
             }
         }.start()
+    }
+
+    private fun greetingLabel(): String =
+        if (Store.hasGreeting(this)) getString(R.string.practice_greeting_set) else getString(R.string.practice_greeting_none)
+
+    /** Records a 5-second clip that plays when the practice call is answered. */
+    private fun recordGreeting() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_RECORD_GREETING)
+            return
+        }
+        showGreetingRecorder()
+    }
+
+    private fun showGreetingRecorder() {
+        val file = Store.greetingFile(this)
+        var recorder: MediaRecorder? = null
+        var recording = false
+        var countdown = 5
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        card.addView(Glass.display(this, getString(R.string.record_greeting), 20f).apply {
+            setPadding(0, 0, 0, dp(8f))
+        })
+        card.addView(Glass.text(this, getString(R.string.practice_greeting_note), 13f, Glass.MUTED).apply {
+            setPadding(0, 0, 0, dp(16f))
+            setLineSpacing(dp(3f).toFloat(), 1f)
+        })
+        val status = Glass.text(this, if (Store.hasGreeting(this)) getString(R.string.practice_greeting_set) else getString(R.string.practice_greeting_none), 15f, Glass.INK).apply {
+            setPadding(0, 0, 0, dp(16f))
+        }
+        card.addView(status)
+        val recordBtn = TextView(this).apply {
+            text = getString(R.string.greeting_record)
+            typeface = Glass.medium(this@FakeCallPlanActivity)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.ON_RED)
+            background = Glass.fill(this@FakeCallPlanActivity, Glass.RED, 22f)
+            setPadding(dp(22f), dp(12f), dp(22f), dp(12f))
+            isClickable = true
+            isFocusable = true
+        }
+        card.addView(recordBtn, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(8f) })
+        val playBtn = TextView(this).apply {
+            text = getString(R.string.greeting_play)
+            typeface = Glass.medium(this@FakeCallPlanActivity)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.INK)
+            background = Glass.panel(this@FakeCallPlanActivity, 18f)
+            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            visibility = if (Store.hasGreeting(this@FakeCallPlanActivity)) View.VISIBLE else View.GONE
+        }
+        card.addView(playBtn, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(8f) })
+        val cancel = Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+        }
+        card.addView(cancel)
+
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        cancel.setOnClickListener { Glass.tap(cancel); dialog.dismiss() }
+
+        fun stopRecording() {
+            if (!recording) return
+            recording = false
+            handler.removeCallbacksAndMessages(null)
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
+            recorder = null
+            recordBtn.text = getString(R.string.greeting_record)
+            recordBtn.isClickable = true
+            status.text = if (Store.hasGreeting(this@FakeCallPlanActivity)) getString(R.string.practice_greeting_set) else getString(R.string.practice_greeting_none)
+            playBtn.visibility = if (Store.hasGreeting(this@FakeCallPlanActivity)) View.VISIBLE else View.GONE
+            greetingValue.text = greetingLabel()
+        }
+
+        recordBtn.setOnClickListener {
+            if (recording) return@setOnClickListener
+            Glass.tap(recordBtn)
+            file.delete()
+            val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this@FakeCallPlanActivity) else MediaRecorder()
+            val ok = runCatching {
+                r.setAudioSource(MediaRecorder.AudioSource.MIC)
+                r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                r.setOutputFile(file.absolutePath)
+                r.prepare()
+                r.start()
+            }.isSuccess
+            if (!ok) {
+                runCatching { r.release() }
+                Toast.makeText(this@FakeCallPlanActivity, R.string.greeting_failed, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            recorder = r
+            recording = true
+            countdown = 5
+            recordBtn.isClickable = false
+            status.text = getString(R.string.recording_greeting, countdown)
+            val tick = object : Runnable {
+                override fun run() {
+                    countdown--
+                    if (countdown <= 0) {
+                        stopRecording()
+                        Toast.makeText(this@FakeCallPlanActivity, R.string.greeting_saved, Toast.LENGTH_SHORT).show()
+                    } else {
+                        status.text = getString(R.string.recording_greeting, countdown)
+                        handler.postDelayed(this, 1000L)
+                    }
+                }
+            }
+            handler.postDelayed(tick, 1000L)
+        }
+
+        playBtn.setOnClickListener {
+            Glass.tap(playBtn)
+            if (!Store.hasGreeting(this@FakeCallPlanActivity)) return@setOnClickListener
+            val p = MediaPlayer()
+            runCatching {
+                p.setDataSource(file.absolutePath)
+                p.setOnCompletionListener { runCatching { p.release() } }
+                p.prepare()
+                p.start()
+            }.onFailure { runCatching { p.release() } }
+        }
+
+        dialog.setOnDismissListener { stopRecording() }
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@FakeCallPlanActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_GREETING && grantResults.isNotEmpty() &&
+            grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            showGreetingRecorder()
+        }
     }
 
     // ---------------------------------------------------------------- the time picker
@@ -529,6 +734,7 @@ class FakeCallPlanActivity : Activity() {
     companion object {
         const val EXTRA_CALLER = "com.dotmusic.app.PLAN_CALLER"
         const val EXTRA_DELAY = "com.dotmusic.app.PLAN_DELAY"
+        const val REQ_RECORD_GREETING = 71
 
         /**
          * [delaySeconds] turns the plan into a countdown, for the code that carries seconds.

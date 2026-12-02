@@ -1490,29 +1490,58 @@ class DialerActivity : Activity() {
     private fun showRecentsActions(recent: Contacts.Recent) {
         val key = recent.key
         val blockedNow = Store.blocked(this).contains(key)
-        val labels = ArrayList<String>()
-        val actions = ArrayList<() -> Unit>()
-        labels += getString(R.string.copy)
-        actions += { copyNumber(recent.number) }
-        labels += getString(R.string.message)
-        actions += { message(recent.number) }
-        labels += getString(R.string.rehearse_call)
-        actions += { startActivity(FakeCallPlanActivity.intent(this, recent.number)) }
-        labels += getString(if (Store.note(this, key).isBlank()) R.string.add_note else R.string.edit_note)
-        actions += { editNumberNote(recent) }
-        labels += getString(if (blockedNow) R.string.unblock else R.string.block)
-        actions += {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items += getString(R.string.copy) to { copyNumber(recent.number) }
+        items += getString(R.string.message) to { message(recent.number) }
+        items += getString(R.string.rehearse_call) to { startActivity(FakeCallPlanActivity.intent(this, recent.number)) }
+        items += (if (Store.note(this, key).isBlank()) getString(R.string.add_note) else getString(R.string.edit_note)) to { editNumberNote(recent) }
+        items += (if (blockedNow) getString(R.string.unblock) else getString(R.string.block)) to {
             val on = Store.toggleBlocked(this, key)
             DotToast.show(this, getString(if (on) R.string.blocked_toast else R.string.unblocked_toast))
             recents = null
             fillRecents()
         }
-        labels += getString(R.string.delete_from_log)
-        actions += { deleteLogEntry(recent) }
-        AlertDialog.Builder(this)
-            .setTitle(recent.name.ifBlank { recent.number })
-            .setItems(labels.toTypedArray()) { _, which -> actions.getOrNull(which)?.invoke() }
-            .show()
+        items += getString(R.string.delete_from_log) to { deleteLogEntry(recent) }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+        }
+        card.addView(Glass.display(this, recent.name.ifBlank { recent.number }, 22f).apply {
+            setPadding(0, 0, 0, dp(14f))
+        })
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        items.forEach { (label, action) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Glass.row(this@DialerActivity)
+                setPadding(dp(14f), 0, dp(14f), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    Glass.tap(this)
+                    dialog.dismiss()
+                    action()
+                }
+            }
+            row.addView(Glass.text(this@DialerActivity, label, 16f, Glass.INK),
+                LinearLayout.LayoutParams(0, dp(54f), 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+            card.addView(row, LinearLayout.LayoutParams(-1, dp(54f)).apply { bottomMargin = dp(4f) })
+        }
+        card.addView(Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+            gravity = Gravity.END
+            setPadding(dp(14f), dp(12f), dp(14f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { Glass.tap(this); dialog.dismiss() }
+        }, LinearLayout.LayoutParams(-1, -2))
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@DialerActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
     }
 
     private fun copyNumber(value: String) {
@@ -1533,23 +1562,69 @@ class DialerActivity : Activity() {
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            background = Glass.sheet(this@DialerActivity, 14f)
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         }
-        AlertDialog.Builder(this)
-            .setTitle(recent.name.ifBlank { recent.number })
-            .setView(field)
-            .setPositiveButton(R.string.save) { _, _ ->
-                Store.setNote(this, key, field.text.toString())
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+        }
+        card.addView(Glass.display(this, recent.name.ifBlank { recent.number }, 22f).apply {
+            setPadding(0, 0, 0, dp(14f))
+        })
+        card.addView(field, LinearLayout.LayoutParams(-1, -2))
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(14f), 0, 0)
+        }
+        val delete = Glass.label(this, getString(R.string.delete_note), Glass.RED).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setOnClickListener {
+                Glass.tap(this)
+                Store.setNote(this@DialerActivity, key, "")
                 recents = null
                 fillRecents()
+                dialog.dismiss()
             }
-            .setNeutralButton(R.string.delete_note) { _, _ ->
-                Store.setNote(this, key, "")
+        }
+        actions.addView(delete)
+        val cancel = Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setOnClickListener { Glass.tap(this); dialog.dismiss() }
+        }
+        actions.addView(cancel)
+        val save = TextView(this).apply {
+            text = getString(R.string.save)
+            typeface = Glass.medium(this@DialerActivity)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.ON_RED)
+            background = Glass.fill(this@DialerActivity, Glass.RED, 18f)
+            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Glass.tap(this)
+                Store.setNote(this@DialerActivity, key, field.text.toString())
                 recents = null
                 fillRecents()
+                dialog.dismiss()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
+        actions.addView(save)
+        card.addView(actions)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@DialerActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
     }
 
     /** Removes one call from the phone's log, on the row's own date and number. */
@@ -1580,16 +1655,65 @@ class DialerActivity : Activity() {
     private fun quickDial(digit: String) {
         val pinned = Store.quickDial(this, digit)
         if (pinned != null) {
-            AlertDialog.Builder(this)
-                .setTitle(getString(R.string.quick_dial_title, digit))
-                .setMessage(pinned)
-                .setPositiveButton(R.string.call) { _, _ -> dialTarget(pinned) }
-                .setNeutralButton(R.string.remove) { _, _ ->
-                    Store.setQuickDial(this, digit, null)
-                    DotToast.show(this, getString(R.string.quick_dial_cleared))
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+            }
+            card.addView(Glass.display(this, getString(R.string.quick_dial_title, digit), 22f).apply {
+                setPadding(0, 0, 0, dp(8f))
+            })
+            card.addView(Glass.text(this, pinned, 18f, Glass.INK).apply {
+                setPadding(0, 0, 0, dp(16f))
+            })
+            val dialog = AlertDialog.Builder(this).setView(card).create()
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                setPadding(0, dp(4f), 0, 0)
+            }
+            val remove = Glass.label(this, getString(R.string.remove), Glass.RED).apply {
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                setOnClickListener {
+                    Glass.tap(this)
+                    Store.setQuickDial(this@DialerActivity, digit, null)
+                    DotToast.show(this@DialerActivity, getString(R.string.quick_dial_cleared))
+                    dialog.dismiss()
                 }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
+            }
+            actions.addView(remove)
+            val cancel = Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                setOnClickListener { Glass.tap(this); dialog.dismiss() }
+            }
+            actions.addView(cancel)
+            val call = TextView(this).apply {
+                text = getString(R.string.call)
+                typeface = Glass.medium(this@DialerActivity)
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Glass.ON_RED)
+                background = Glass.fill(this@DialerActivity, Glass.RED, 18f)
+                setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    Glass.tap(this)
+                    dialog.dismiss()
+                    dialTarget(pinned)
+                }
+            }
+            actions.addView(call)
+            card.addView(actions)
+            dialog.show()
+            dialog.window?.apply {
+                setBackgroundDrawable(Glass.card(this@DialerActivity, 26f))
+                setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+                setDimAmount(0.72f)
+            }
             return
         }
         val field = EditText(this).apply {
@@ -1598,21 +1722,62 @@ class DialerActivity : Activity() {
             setSingleLine()
             setTextColor(Glass.INK)
             setHintTextColor(Glass.DIM)
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            background = Glass.sheet(this@DialerActivity, 14f)
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         }
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.quick_dial_title, digit))
-            .setMessage(R.string.quick_dial_note)
-            .setView(field)
-            .setPositiveButton(R.string.save) { _, _ ->
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+        }
+        card.addView(Glass.display(this, getString(R.string.quick_dial_title, digit), 22f).apply {
+            setPadding(0, 0, 0, dp(8f))
+        })
+        card.addView(Glass.text(this, getString(R.string.quick_dial_note), 13f, Glass.MUTED).apply {
+            setPadding(0, 0, 0, dp(14f))
+            setLineSpacing(dp(3f).toFloat(), 1f)
+        })
+        card.addView(field, LinearLayout.LayoutParams(-1, -2))
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(14f), 0, 0)
+        }
+        val cancel = Glass.label(this, getString(android.R.string.cancel), Glass.MUTED).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setOnClickListener { Glass.tap(this); dialog.dismiss() }
+        }
+        actions.addView(cancel)
+        val save = TextView(this).apply {
+            text = getString(R.string.save)
+            typeface = Glass.medium(this@DialerActivity)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.ON_RED)
+            background = Glass.fill(this@DialerActivity, Glass.RED, 18f)
+            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Glass.tap(this)
                 val number = field.text.toString().trim()
                 if (number.isNotEmpty()) {
-                    Store.setQuickDial(this, digit, number)
-                    DotToast.show(this, getString(R.string.quick_dial_set, number))
+                    Store.setQuickDial(this@DialerActivity, digit, number)
+                    DotToast.show(this@DialerActivity, getString(R.string.quick_dial_set, number))
                 }
+                dialog.dismiss()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
+        actions.addView(save)
+        card.addView(actions)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@DialerActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
     }
 
     /** What is running, with the update check one tap from the keypad. */

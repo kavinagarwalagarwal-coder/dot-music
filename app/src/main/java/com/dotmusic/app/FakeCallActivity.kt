@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaPlayer
 import android.media.Ringtone
 import android.net.Uri
 import android.media.RingtoneManager
@@ -44,6 +45,7 @@ class FakeCallActivity : Activity() {
 
     private var summaryShown = false
     private var tts: TextToSpeech? = null
+    private var greetingPlayer: MediaPlayer? = null
     private var ttsReady = false
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
@@ -309,7 +311,37 @@ class FakeCallActivity : Activity() {
         record.subtitle = getString(R.string.in_call).uppercase()
         Motion.rise(activeRow, dp(16f).toFloat(), 260)
         handler.post(tick)
-        beginSpeaking()
+        playGreeting { if (answered && !isFinishing) beginSpeaking() }
+    }
+
+    /** Plays the recorded greeting once, if there is one, then hands over to the reminder. */
+    private fun playGreeting(done: () -> Unit) {
+        if (!Store.hasGreeting(this)) {
+            done()
+            return
+        }
+        val p = MediaPlayer()
+        greetingPlayer = p
+        runCatching {
+            p.setDataSource(Store.greetingFile(this).absolutePath)
+            p.setOnCompletionListener {
+                runCatching { p.release() }
+                greetingPlayer = null
+                if (answered && !isFinishing) done()
+            }
+            p.setOnErrorListener { _, _, _ ->
+                runCatching { p.release() }
+                greetingPlayer = null
+                if (answered && !isFinishing) done()
+                true
+            }
+            p.prepare()
+            p.start()
+        }.onFailure {
+            runCatching { p.release() }
+            greetingPlayer = null
+            if (answered && !isFinishing) done()
+        }
     }
 
     /** The reminder is spoken as soon as the call is answered, then again after each reading. */
@@ -362,6 +394,11 @@ class FakeCallActivity : Activity() {
         }
         tts = null
         ttsReady = false
+        greetingPlayer?.let { p ->
+            runCatching { p.stop() }
+            runCatching { p.release() }
+        }
+        greetingPlayer = null
     }
 
     /** A saved number rings with the contact's name and photo, the way a real call would. */
@@ -415,21 +452,67 @@ class FakeCallActivity : Activity() {
             setHintTextColor(Glass.DIM)
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            background = Glass.sheet(this@FakeCallActivity, 14f)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
         }
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.summary_title, clock(seconds)))
-            .setView(field)
-            .setPositiveButton(R.string.save) { _, _ ->
-                Store.setNote(this, key, field.text.toString())
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(8f))
+        }
+        card.addView(Glass.display(this, getString(R.string.summary_title, clock(seconds)), 22f).apply {
+            setPadding(0, 0, 0, dp(14f))
+        })
+        card.addView(field, LinearLayout.LayoutParams(-1, -2))
+        val dialog = AlertDialog.Builder(this).setView(card).create()
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(14f), 0, 0)
+        }
+        val skip = Glass.label(this, getString(R.string.summary_skip), Glass.MUTED).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setOnClickListener { Glass.tap(this); dialog.dismiss(); finish() }
+        }
+        actions.addView(skip)
+        val ringAgain = Glass.label(this, getString(R.string.ring_again), Glass.INK).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setOnClickListener {
+                Glass.tap(this)
+                dialog.dismiss()
+                startActivity(FakeCallActivity.intent(this@FakeCallActivity, caller, 5_000L, reminder))
                 finish()
             }
-            .setNeutralButton(R.string.ring_again) { _, _ ->
-                startActivity(FakeCallActivity.intent(this, caller, 5_000L, reminder))
+        }
+        actions.addView(ringAgain)
+        val save = TextView(this).apply {
+            text = getString(R.string.save)
+            typeface = Glass.medium(this@FakeCallActivity)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Glass.ON_RED)
+            background = Glass.fill(this@FakeCallActivity, Glass.RED, 18f)
+            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Glass.tap(this)
+                Store.setNote(this@FakeCallActivity, key, field.text.toString())
+                dialog.dismiss()
                 finish()
             }
-            .setNegativeButton(R.string.summary_skip) { _, _ -> finish() }
-            .show()
+        }
+        actions.addView(save)
+        card.addView(actions)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(Glass.card(this@FakeCallActivity, 26f))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), -2)
+            setDimAmount(0.72f)
+        }
     }
 
     private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)

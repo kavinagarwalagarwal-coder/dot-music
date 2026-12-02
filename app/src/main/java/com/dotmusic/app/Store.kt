@@ -126,6 +126,14 @@ object Store {
     fun fakeName(c: Context): String = prefs(c).getString("fake_name", "") ?: ""
     fun setFakeName(c: Context, name: String) = prefs(c).edit().putString("fake_name", name).apply()
 
+    /** The 5-second clip spoken as a greeting when a practice call is answered. */
+    fun greetingFile(c: Context): File = File(c.filesDir, "greeting.m4a")
+
+    fun hasGreeting(c: Context): Boolean {
+        val f = greetingFile(c)
+        return f.exists() && f.length() > 0L
+    }
+
     /** The last call-log filter the recents page was left on. */
     fun logFilter(c: Context): Int = prefs(c).getInt("log_filter", 0)
     fun setLogFilter(c: Context, filter: Int) = prefs(c).edit().putInt("log_filter", filter).apply()

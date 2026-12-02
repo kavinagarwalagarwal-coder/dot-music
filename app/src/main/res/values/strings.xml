@@ -314,4 +314,15 @@
     <string name="export_done">Call log exported</string>
     <string name="export_failed">Could not export the call log</string>
     <string name="export_header">Dot Phone call log</string>
+
+    <string name="practice_greeting">Greeting</string>
+    <string name="practice_greeting_none">None recorded</string>
+    <string name="practice_greeting_set">Recorded</string>
+    <string name="practice_greeting_note">A 5-second clip plays as soon as you answer.</string>
+    <string name="record_greeting">Record a 5-second greeting</string>
+    <string name="recording_greeting">Recording… %1$d</string>
+    <string name="greeting_saved">Greeting saved</string>
+    <string name="greeting_play">Play</string>
+    <string name="greeting_record">Record</string>
+    <string name="greeting_failed">Could not record the greeting</string>
 </resources>
