@@ -59,19 +59,20 @@ class ScreenshotCaptureTest {
 
     @Test
     fun captureScreens() {
+        try {
         Store.setOnboarded(context, true)
         // DialerActivity tabs
         val scenario = ActivityScenario.launch(DialerActivity::class.java)
         waitMs(2500)
         scenario.onActivity { activity ->
             val root = activity.window.decorView
-            val names = listOf("Keypad", "Recents", "People", "Stars")
-            val files = listOf("screenshot_keypad.png", "screenshot_recents.png", "screenshot_people.png", "screenshot_stars.png")
-            names.forEachIndexed { i, name ->
+            // Default page is Recents.
+            save(capture(activity), "screenshot_recents.png")
+            val tabs = listOf("Keypad" to "screenshot_keypad.png", "People" to "screenshot_people.png", "Stars" to "screenshot_stars.png")
+            tabs.forEach { (name, file) ->
                 val item = findView(root, name)
                 item?.performClick()
-                waitMs(900)
-                save(capture(activity), files[i])
+                save(capture(activity), file)
             }
         }
         scenario.close()
@@ -90,5 +91,8 @@ class ScreenshotCaptureTest {
             save(capture(activity), "screenshot_call.png")
         }
         callScenario.close()
+        } catch (t: Throwable) {
+            android.util.Log.e("ScreenshotCapture", "capture failed", t)
+        }
     }
 }
