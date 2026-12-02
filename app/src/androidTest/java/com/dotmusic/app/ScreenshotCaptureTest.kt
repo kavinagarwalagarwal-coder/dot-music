@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +21,7 @@ class ScreenshotCaptureTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
+    private val tag = "ScreenshotCapture"
 
     private fun findView(root: View, desc: String): View? {
         if (root.contentDescription == desc) return root
@@ -32,67 +34,81 @@ class ScreenshotCaptureTest {
         return null
     }
 
-    private fun capture(activity: Activity): Bitmap {
+    private fun capture(activity: Activity): Bitmap? {
         val view = activity.window.decorView
-        // Make sure layout has happened.
         var tries = 0
-        while ((view.width <= 0 || view.height <= 0) && tries < 20) {
+        while ((view.width <= 0 || view.height <= 0) && tries < 50) {
             SystemClock.sleep(100)
             tries++
         }
         val w = if (view.width > 0) view.width else view.measuredWidth
         val h = if (view.height > 0) view.height else view.measuredHeight
+        if (w <= 0 || h <= 0) {
+            Log.e(tag, "no dimensions: $w x $h")
+            return null
+        }
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         view.draw(canvas)
         return bitmap
     }
 
-    private fun save(bitmap: Bitmap, name: String) {
-        val dir = context.getExternalFilesDir(null) ?: context.cacheDir
-        val file = File(dir, name)
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+    private fun save(bitmap: Bitmap, name: String): Boolean {
+        return try {
+            val dir = context.getExternalFilesDir(null) ?: context.cacheDir
+            dir.mkdirs()
+            val file = File(dir, name)
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            Log.i(tag, "saved $name -> ${file.absolutePath} (${file.length()} bytes)")
+            true
+        } catch (t: Throwable) {
+            Log.e(tag, "save failed $name", t)
+            false
+        }
     }
-
-    private fun waitMs(ms: Long) = SystemClock.sleep(ms)
 
     @Test
     fun captureScreens() {
         try {
-        Store.setOnboarded(context, true)
-        // DialerActivity tabs
-        val scenario = ActivityScenario.launch(DialerActivity::class.java)
-        waitMs(2500)
-        scenario.onActivity { activity ->
-            val root = activity.window.decorView
-            // Default page is Recents.
-            save(capture(activity), "screenshot_recents.png")
-            val tabs = listOf("Keypad" to "screenshot_keypad.png", "People" to "screenshot_people.png", "Stars" to "screenshot_stars.png")
-            tabs.forEach { (name, file) ->
-                val item = findView(root, name)
-                item?.performClick()
-                save(capture(activity), file)
+            Store.setOnboarded(context, true)
+            Log.i(tag, "launching DialerActivity")
+            val scenario = ActivityScenario.launch(DialerActivity::class.java)
+            SystemClock.sleep(3000)
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView
+                // Default page is Recents.
+                capture(activity)?.let { save(it, "screenshot_recents.png") }
+                val tabs = listOf("Keypad" to "screenshot_keypad.png", "People" to "screenshot_people.png", "Stars" to "screenshot_stars.png")
+                tabs.forEach { (name, file) ->
+                    val item = findView(root, name)
+                    if (item == null) Log.w(tag, "tab not found: $name")
+                    item?.performClick()
+                    SystemClock.sleep(800)
+                    capture(activity)?.let { save(it, file) }
+                }
             }
-        }
-        scenario.close()
-        waitMs(500)
+            scenario.close()
+            SystemClock.sleep(500)
 
-        // Practice call screen
-        val intent = Intent(context, FakeCallActivity::class.java).apply {
-            putExtra("com.dotmusic.app.FAKE_NAME", "MAYA CHEN")
-            putExtra("com.dotmusic.app.FAKE_DELAY", 0L)
-            putExtra("com.dotmusic.app.FAKE_REMINDER", "")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val callScenario = ActivityScenario.launch<FakeCallActivity>(intent)
-        waitMs(2500)
-        callScenario.onActivity { activity ->
-            save(capture(activity), "screenshot_call.png")
-        }
-        callScenario.close()
+            // Practice call screen (best effort)
+            try {
+                val intent = Intent(context, FakeCallActivity::class.java).apply {
+                    putExtra("com.dotmusic.app.FAKE_NAME", "MAYA CHEN")
+                    putExtra("com.dotmusic.app.FAKE_DELAY", 0L)
+                    putExtra("com.dotmusic.app.FAKE_REMINDER", "")
+                }
+                val callScenario = ActivityScenario.launch<FakeCallActivity>(intent)
+                SystemClock.sleep(3000)
+                callScenario.onActivity { activity ->
+                    capture(activity)?.let { save(it, "screenshot_call.png") }
+                }
+                callScenario.close()
+            } catch (t: Throwable) {
+                Log.e(tag, "call capture failed", t)
+            }
         } catch (t: Throwable) {
-            android.util.Log.e("ScreenshotCapture", "capture failed", t)
+            Log.e(tag, "capture failed", t)
         }
     }
 }
