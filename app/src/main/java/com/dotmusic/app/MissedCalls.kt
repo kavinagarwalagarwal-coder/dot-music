@@ -24,6 +24,8 @@ object MissedCalls {
     const val ACTION_CLEAR = "com.dotmusic.app.CLEAR_MISSED"
     const val ACTION_CALL_BACK = "com.dotmusic.app.CALL_BACK"
     const val ACTION_MESSAGE = "com.dotmusic.app.MESSAGE_MISSED"
+    const val ACTION_SNOOZE = "com.dotmusic.app.SNOOZE_MISSED"
+    const val ACTION_REMIND = "com.dotmusic.app.REMIND_MISSED"
     const val EXTRA_NUMBER = "number"
 
     private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -140,6 +142,12 @@ object MissedCalls {
             context, 4, messageIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // Putting the reminder off keeps the call unanswered, so the count and the badge stay.
+        val snoozeIntent = Intent(context, MissedCallReceiver::class.java).setAction(ACTION_SNOOZE)
+        val snoozeP = PendingIntent.getBroadcast(
+            context, 5, snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = Notification.Builder(context, CHANNEL).apply {
             setSmallIcon(R.drawable.ic_launcher_foreground)
             setContentTitle(context.getString(R.string.missed_title))
@@ -156,6 +164,9 @@ object MissedCalls {
             )
             addAction(
                 Notification.Action.Builder(null, context.getString(R.string.message), messageP).build()
+            )
+            addAction(
+                Notification.Action.Builder(null, context.getString(R.string.remind_later), snoozeP).build()
             )
             addAction(
                 Notification.Action.Builder(null, context.getString(R.string.clear_missed), clearP).build()

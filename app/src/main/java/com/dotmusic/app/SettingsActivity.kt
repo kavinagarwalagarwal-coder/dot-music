@@ -241,9 +241,11 @@ class SettingsActivity : Activity() {
         val tour = setting(getString(R.string.replay_tour), "", "TO") {
             startActivity(Intent(this, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_REPLAY, true))
         }
-        list.addView(group(photos, tour))
+        val export = setting(getString(R.string.export_log), getString(R.string.export_log_note), "EX") { pickExport() }
+        list.addView(group(photos, tour, export))
         rows += photos
         rows += tour
+        rows += export
 
         list.addView(section(getString(R.string.section_updates)))
         // What is running, and what it is, in one row instead of only inside the update check.
@@ -755,8 +757,60 @@ class SettingsActivity : Activity() {
             .show()
     }
 
+    /** The whole call log as a text file, written where the system picker sends it. */
+    private fun pickExport() {
+        val name = "dot-phone-calls-" +
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".txt"
+        val create = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        runCatching { startActivityForResult(create, REQ_EXPORT) }
+            .onFailure { Toast.makeText(this, R.string.export_failed, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun exportLog(uri: Uri) {
+        Toast.makeText(this, R.string.exporting, Toast.LENGTH_SHORT).show()
+        // The log is read and written on a worker; only the toast comes back to this thread.
+        Thread {
+            val rows = Contacts.recents(this, 5000)
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val text = StringBuilder(getString(R.string.export_header)).append('\n')
+            rows.forEach { row ->
+                text.append(stamp.format(Date(row.date))).append('\t')
+                    .append(logType(row.type)).append('\t')
+                    .append(row.name.ifBlank { row.number }).append('\t')
+                    .append(row.number).append('\t')
+                    .append(row.duration).append("s\n")
+            }
+            val ok = runCatching {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toString().toByteArray())
+                } != null
+            }.getOrDefault(false)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                DotToast.show(this, getString(if (ok) R.string.export_done else R.string.export_failed))
+            }
+        }.start()
+    }
+
+    private fun logType(type: Int): String = when (type) {
+        android.provider.CallLog.Calls.MISSED_TYPE -> getString(R.string.log_missed)
+        android.provider.CallLog.Calls.OUTGOING_TYPE -> getString(R.string.log_outgoing)
+        android.provider.CallLog.Calls.REJECTED_TYPE -> getString(R.string.log_declined)
+        android.provider.CallLog.Calls.BLOCKED_TYPE -> getString(R.string.log_blocked)
+        android.provider.CallLog.Calls.VOICEMAIL_TYPE -> getString(R.string.log_voicemail)
+        else -> getString(R.string.log_incoming)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_EXPORT && resultCode == RESULT_OK) {
+            data?.data?.let { exportLog(it) }
+            return
+        }
         if (requestCode == REQ_SOUND && resultCode == RESULT_OK) {
             val uri = data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
             Store.setMissedSoundUri(this, uri?.toString())
@@ -851,5 +905,6 @@ class SettingsActivity : Activity() {
     private companion object {
         const val REQ_ROLE = 51
         const val REQ_SOUND = 52
+        const val REQ_EXPORT = 53
     }
 }

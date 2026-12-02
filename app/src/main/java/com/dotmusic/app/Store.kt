@@ -85,6 +85,16 @@ object Store {
     fun speedDial(c: Context): String? = prefs(c).getString("speed_dial", null)
     fun setSpeedDial(c: Context, number: String?) = prefs(c).edit().putString("speed_dial", number).apply()
 
+    /** A number pinned to a keypad key, one slot for each of 2–9. */
+    fun quickDial(c: Context, digit: String): String? =
+        prefs(c).getString("quick_$digit", null)?.takeIf { it.isNotBlank() }
+
+    fun setQuickDial(c: Context, digit: String, number: String?) {
+        val edit = prefs(c).edit()
+        if (number.isNullOrBlank()) edit.remove("quick_$digit") else edit.putString("quick_$digit", number)
+        edit.apply()
+    }
+
     /** The number long-pressing 1 reaches once no speed dial sits on the key. */
     fun voicemail(c: Context): String? = prefs(c).getString("voicemail", null)
     fun setVoicemail(c: Context, number: String?) = prefs(c).edit().putString("voicemail", number).apply()

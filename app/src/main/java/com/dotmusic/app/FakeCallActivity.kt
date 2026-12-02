@@ -1,6 +1,7 @@
 package com.dotmusic.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -16,9 +17,11 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,6 +42,7 @@ class FakeCallActivity : Activity() {
     private lateinit var answerPill: TextView
     private lateinit var reminderNote: TextView
 
+    private var summaryShown = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ringtone: Ringtone? = null
@@ -179,7 +183,7 @@ class FakeCallActivity : Activity() {
             isClickable = true
             isFocusable = true
             contentDescription = getString(R.string.end_call)
-            setOnClickListener { Glass.tap(this); finish() }
+            setOnClickListener { Glass.tap(this); endPractice() }
         }
         activeRow.addView(end, LinearLayout.LayoutParams(-1, dp(50f)))
         activeRow.addView(
@@ -389,6 +393,43 @@ class FakeCallActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    /**
+     * Ending an answered practice call asks how it went, because the point of a rehearsal is the
+     * next try. A call nobody answered just closes, and so does the second tap.
+     */
+    private fun endPractice() {
+        if (!answered || summaryShown) {
+            finish()
+            return
+        }
+        summaryShown = true
+        val seconds = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0L)
+        val key = Store.key(caller)
+        val field = EditText(this).apply {
+            hint = getString(R.string.summary_hint)
+            setText(Store.note(this@FakeCallActivity, key))
+            textSize = 14f
+            setTextColor(Glass.INK)
+            setHintTextColor(Glass.DIM)
+            minLines = 2
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.summary_title, clock(seconds)))
+            .setView(field)
+            .setPositiveButton(R.string.save) { _, _ ->
+                Store.setNote(this, key, field.text.toString())
+                finish()
+            }
+            .setNeutralButton(R.string.ring_again) { _, _ ->
+                startActivity(FakeCallActivity.intent(this, caller, 5_000L, reminder))
+                finish()
+            }
+            .setNegativeButton(R.string.summary_skip) { _, _ -> finish() }
+            .show()
     }
 
     private fun clock(seconds: Long) = String.format("%02d:%02d", seconds / 60, seconds % 60)

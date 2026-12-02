@@ -285,4 +285,33 @@
     <string name="missed_sound_desc">Missed-call sound</string>
     <string name="missed_sound_set">Custom</string>
     <string name="save">Save</string>
+
+    <string name="rehearse_call">Rehearse this call</string>
+    <string name="add_note">Add note</string>
+    <string name="edit_note">Edit note</string>
+    <string name="delete_note">Delete note</string>
+    <string name="note_hint">Anything worth remembering</string>
+    <string name="delete_from_log">Delete from call log</string>
+    <string name="deleting">Deleting…</string>
+    <string name="log_deleted">Call removed</string>
+    <string name="log_delete_failed">Could not remove that call</string>
+    <string name="quick_dial_title">Key %1$s</string>
+    <string name="quick_dial_note">Save a number on this key and hold the key to call it.</string>
+    <string name="quick_dial_set">%1$s saved on this key</string>
+    <string name="quick_dial_cleared">Key cleared</string>
+    <string name="remove">Remove</string>
+    <string name="remind_later">Remind in 15 min</string>
+    <string name="practice_who_hint">Name or number</string>
+    <string name="practice_who_note">A name is turned into the number saved in your contacts.</string>
+    <string name="practice_in_seconds">in %1$d s</string>
+    <string name="summary_title">Call ended · %1$s</string>
+    <string name="summary_hint">What to change next time</string>
+    <string name="summary_skip">Close</string>
+    <string name="ring_again">Ring again</string>
+    <string name="export_log">Export call log</string>
+    <string name="export_log_note">Every call as a plain text file</string>
+    <string name="exporting">Writing the call log…</string>
+    <string name="export_done">Call log exported</string>
+    <string name="export_failed">Could not export the call log</string>
+    <string name="export_header">Dot Phone call log</string>
 </resources>

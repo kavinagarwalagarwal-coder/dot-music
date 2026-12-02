@@ -1,6 +1,7 @@
 package com.dotmusic.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -34,6 +35,7 @@ class FakeCallPlanActivity : Activity() {
     private lateinit var aura: AuraBackdrop
     private lateinit var scroll: ScrollView
     private lateinit var timeValue: TextView
+    private lateinit var whoValue: TextView
     private lateinit var bigTime: TextView
     private lateinit var timeCard: LinearLayout
     private lateinit var reminderState: TextView
@@ -44,11 +46,13 @@ class FakeCallPlanActivity : Activity() {
     private var reminderOn = false
     private var hour = -1
     private var minute = -1
+    private var who: String? = null
+    private var delaySeconds = 0
 
     private fun dp(v: Float) = Glass.px(this, v)
 
     private val caller: String
-        get() = intent?.getStringExtra(EXTRA_CALLER).orEmpty().ifBlank {
+        get() = (who ?: intent?.getStringExtra(EXTRA_CALLER).orEmpty()).ifBlank {
             getString(R.string.fake_default_caller)
         }
 
@@ -62,7 +66,10 @@ class FakeCallPlanActivity : Activity() {
         val soon = Calendar.getInstance().apply { add(Calendar.MINUTE, 5) }
         hour = soon.get(Calendar.HOUR_OF_DAY)
         minute = soon.get(Calendar.MINUTE)
+        delaySeconds = intent?.getIntExtra(EXTRA_DELAY, 0) ?: 0
         setContentView(buildUi())
+        // A code with seconds in it rings on that countdown instead of a clock time.
+        if (delaySeconds > 0) timeValue.text = getString(R.string.practice_in_seconds, delaySeconds)
     }
 
     override fun onResume() {
@@ -135,8 +142,7 @@ class FakeCallPlanActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
 
         val card = Glass.group(this, 20f)
-        card.addView(plainRow(getString(R.string.practice_who),
-            runCatching { Contacts.nameFor(this, caller) }.getOrNull()?.takeIf { it.isNotBlank() } ?: caller))
+        card.addView(tappableRow(getString(R.string.practice_who), whoLabel(), { openWho() }) { whoValue = it })
         card.addView(Glass.divider(this, dp(14f)))
         card.addView(tappableRow(getString(R.string.practice_when), clock(), { openTime() }) { timeValue = it })
         card.addView(Glass.divider(this, dp(14f)))
@@ -287,6 +293,54 @@ class FakeCallPlanActivity : Activity() {
         }
     }
 
+    // ---------------------------------------------------------------- who is calling
+
+    private fun whoLabel(): String {
+        val handle = caller
+        if (handle.filter { it.isDigit() }.length < 3) return handle
+        return runCatching { Contacts.nameFor(this, handle) }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: handle
+    }
+
+    /** A name can be typed instead of a number, and the phone is asked for the number behind it. */
+    private fun openWho() {
+        val field = EditText(this).apply {
+            hint = getString(R.string.practice_who_hint)
+            setText(caller)
+            setSingleLine()
+            textSize = 16f
+            setTextColor(Glass.INK)
+            setHintTextColor(Glass.DIM)
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.practice_who)
+            .setMessage(R.string.practice_who_note)
+            .setView(field)
+            .setPositiveButton(R.string.save) { _, _ -> resolveWho(field.text.toString()) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun resolveWho(raw: String) {
+        val typed = raw.trim().ifEmpty { getString(R.string.fake_default_caller) }
+        if (typed.filter { it.isDigit() }.length >= 3) {
+            who = typed
+            whoValue.text = whoLabel()
+            return
+        }
+        Thread {
+            val people = runCatching { Contacts.load(this) }.getOrDefault(emptyList())
+            val match = people.firstOrNull { it.name.equals(typed, true) }
+                ?: people.firstOrNull { it.name.contains(typed, true) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                who = match?.number ?: typed
+                whoValue.text = whoLabel()
+            }
+        }.start()
+    }
+
     // ---------------------------------------------------------------- the time picker
 
     private fun buildTimeCard(): LinearLayout {
@@ -422,6 +476,8 @@ class FakeCallPlanActivity : Activity() {
     }
 
     private fun syncTime() {
+        // A clock time was picked, so the seconds code no longer applies.
+        delaySeconds = 0
         val now = clock()
         timeValue.text = now
         bigTime.text = now
@@ -444,9 +500,14 @@ class FakeCallPlanActivity : Activity() {
 
     private fun schedule() {
         val reminder = if (reminderOn) reminderField.text.toString().trim() else ""
-        val at = atNext(hour, minute)
+        val at = if (delaySeconds > 0) {
+            System.currentTimeMillis() + delaySeconds * 1000L + 1_000L
+        } else {
+            atNext(hour, minute)
+        }
         FakeAlarm.schedule(this, caller, reminder, at)
-        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
+        val stamp = if (delaySeconds > 0) getString(R.string.practice_in_seconds, delaySeconds)
+        else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
         Toast.makeText(this, getString(R.string.practice_scheduled, stamp), Toast.LENGTH_LONG).show()
         finish()
     }
@@ -467,8 +528,15 @@ class FakeCallPlanActivity : Activity() {
 
     companion object {
         const val EXTRA_CALLER = "com.dotmusic.app.PLAN_CALLER"
+        const val EXTRA_DELAY = "com.dotmusic.app.PLAN_DELAY"
 
-        fun intent(context: android.content.Context, caller: String) =
-            Intent(context, FakeCallPlanActivity::class.java).putExtra(EXTRA_CALLER, caller)
+        /**
+         * [delaySeconds] turns the plan into a countdown, for the code that carries seconds.
+         */
+        fun intent(context: android.content.Context, caller: String, delaySeconds: Int = 0) =
+            Intent(context, FakeCallPlanActivity::class.java).apply {
+                putExtra(EXTRA_CALLER, caller)
+                putExtra(EXTRA_DELAY, delaySeconds)
+            }
     }
 }

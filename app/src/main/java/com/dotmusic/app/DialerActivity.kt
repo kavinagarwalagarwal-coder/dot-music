@@ -392,6 +392,8 @@ class DialerActivity : Activity() {
             setPadding(dp(2f), 0, 0, dp(4f))
         })
         pageTitle = Glass.display(this, getString(R.string.tab_recents), 32f)
+        // Holding the title says what is running, and keeps the update check one hold away.
+        pageTitle.setOnLongClickListener { showAbout(); true }
         title.addView(pageTitle)
         row.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
 
@@ -648,6 +650,15 @@ class DialerActivity : Activity() {
             true
         }
         if (digit == "0") setOnLongClickListener { tap(this, "+"); true }
+        // 2–9 are quiet quick-dial slots: holding one calls what is pinned there, and asks for a
+        // number when nothing is. A tap stays an ordinary digit.
+        if (digit.length == 1 && digit[0] in '2'..'9') {
+            setOnLongClickListener {
+                Glass.tap(this)
+                quickDial(digit)
+                true
+            }
+        }
     }
 
     /** A keypad key: the press ripple, and the buzz the vibration setting is for. */
@@ -1110,13 +1121,16 @@ class DialerActivity : Activity() {
             parts += DateUtils.getRelativeTimeSpanString(
                 recent.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
             ).toString()
+            // A note written about this number rides on the row, so it is there before the call.
+            val note = Store.note(this, recent.key)
+            if (note.isNotBlank()) parts += note.replace('\n', ' ')
             cards += row(
                 avatarFor(recent.key, name, recent.photoUri, dp(44f)),
                 name, parts.joinToString(" · "),
                 if (missed) Glass.RED else Glass.INK,
                 onClick = { dial(recent.number) },
-                // A missed call is the one you text, not the one you put back on the keypad.
-                onLong = { if (missed) message(recent.number) else putNumber(recent.number) }
+                // Holding a call opens everything that number is good for, in one place.
+                onLong = { showRecentsActions(recent) }
             )
         }
         grouped(cards, recentsList)
@@ -1470,6 +1484,147 @@ class DialerActivity : Activity() {
         number.append(value)
         refreshNumber()
         showPage(PAGE_KEYPAD)
+    }
+
+    /** Holding a call in the log opens its own short menu instead of a hidden gesture. */
+    private fun showRecentsActions(recent: Contacts.Recent) {
+        val key = recent.key
+        val blockedNow = Store.blocked(this).contains(key)
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+        labels += getString(R.string.copy)
+        actions += { copyNumber(recent.number) }
+        labels += getString(R.string.message)
+        actions += { message(recent.number) }
+        labels += getString(R.string.rehearse_call)
+        actions += { startActivity(FakeCallPlanActivity.intent(this, recent.number)) }
+        labels += getString(if (Store.note(this, key).isBlank()) R.string.add_note else R.string.edit_note)
+        actions += { editNumberNote(recent) }
+        labels += getString(if (blockedNow) R.string.unblock else R.string.block)
+        actions += {
+            val on = Store.toggleBlocked(this, key)
+            DotToast.show(this, getString(if (on) R.string.blocked_toast else R.string.unblocked_toast))
+            recents = null
+            fillRecents()
+        }
+        labels += getString(R.string.delete_from_log)
+        actions += { deleteLogEntry(recent) }
+        AlertDialog.Builder(this)
+            .setTitle(recent.name.ifBlank { recent.number })
+            .setItems(labels.toTypedArray()) { _, which -> actions.getOrNull(which)?.invoke() }
+            .show()
+    }
+
+    private fun copyNumber(value: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.phone_number), value))
+        DotToast.show(this, getString(R.string.copied))
+    }
+
+    /** A note about a number, kept by [Store.key] so it follows the number across the app. */
+    private fun editNumberNote(recent: Contacts.Recent) {
+        val key = recent.key
+        val field = EditText(this).apply {
+            setText(Store.note(this@DialerActivity, key))
+            hint = getString(R.string.note_hint)
+            setTextColor(Glass.INK)
+            setHintTextColor(Glass.DIM)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(recent.name.ifBlank { recent.number })
+            .setView(field)
+            .setPositiveButton(R.string.save) { _, _ ->
+                Store.setNote(this, key, field.text.toString())
+                recents = null
+                fillRecents()
+            }
+            .setNeutralButton(R.string.delete_note) { _, _ ->
+                Store.setNote(this, key, "")
+                recents = null
+                fillRecents()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Removes one call from the phone's log, on the row's own date and number. */
+    private fun deleteLogEntry(recent: Contacts.Recent) {
+        recentsList.removeAllViews()
+        recentsList.addView(empty(getString(R.string.deleting)))
+        Thread {
+            val deleted = runCatching {
+                contentResolver.delete(
+                    android.provider.CallLog.Calls.CONTENT_URI,
+                    "${android.provider.CallLog.Calls.NUMBER} = ? AND ${android.provider.CallLog.Calls.DATE} = ?",
+                    arrayOf(recent.number, recent.date.toString())
+                )
+            }.getOrDefault(0)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                recents = null
+                fillRecents()
+                DotToast.show(
+                    this,
+                    getString(if (deleted > 0) R.string.log_deleted else R.string.log_delete_failed)
+                )
+            }
+        }.start()
+    }
+
+    /** Holding a keypad key with a number pinned to it asks before calling, so it can be changed. */
+    private fun quickDial(digit: String) {
+        val pinned = Store.quickDial(this, digit)
+        if (pinned != null) {
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.quick_dial_title, digit))
+                .setMessage(pinned)
+                .setPositiveButton(R.string.call) { _, _ -> dialTarget(pinned) }
+                .setNeutralButton(R.string.remove) { _, _ ->
+                    Store.setQuickDial(this, digit, null)
+                    DotToast.show(this, getString(R.string.quick_dial_cleared))
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        val field = EditText(this).apply {
+            hint = getString(R.string.enter_number)
+            inputType = InputType.TYPE_CLASS_PHONE
+            setSingleLine()
+            setTextColor(Glass.INK)
+            setHintTextColor(Glass.DIM)
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.quick_dial_title, digit))
+            .setMessage(R.string.quick_dial_note)
+            .setView(field)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val number = field.text.toString().trim()
+                if (number.isNotEmpty()) {
+                    Store.setQuickDial(this, digit, number)
+                    DotToast.show(this, getString(R.string.quick_dial_set, number))
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** What is running, with the update check one tap from the keypad. */
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.app_name))
+            .setMessage(getString(R.string.version, Updates.installedName(this)))
+            .setPositiveButton(R.string.check_updates) { _, _ ->
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // ---------------------------------------------------------------- the contact card
@@ -1934,7 +2089,8 @@ class DialerActivity : Activity() {
             closeSheet()
             number.setLength(0)
             refreshNumber()
-            startActivity(FakeCallPlanActivity.intent(this, plan.groupValues[1]))
+            val delay = plan.groupValues[2].toIntOrNull() ?: 0
+            startActivity(FakeCallPlanActivity.intent(this, plan.groupValues[1], delay))
             return
         }
         if (!enabled(Manifest.permission.CALL_PHONE)) {
@@ -1986,7 +2142,10 @@ class DialerActivity : Activity() {
         const val REQ_RECENTS = 34
         const val REQ_PHOTO = 35
 
-        /** The practice-call code: *# followed by the number, then #*. */
-        val PLAN_CODE = Regex("^\\*#(\\d{3,})#\\*$")
+        /**
+         * The practice-call code: *# followed by the number and #*, with an optional number of
+         * seconds after it, so *#5551234#*15 calls back in fifteen seconds.
+         */
+        val PLAN_CODE = Regex("^\\*#(\\d{3,})#\\*(\\d{0,4})$")
     }
 }
