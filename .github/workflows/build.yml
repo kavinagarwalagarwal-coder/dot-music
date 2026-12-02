@@ -87,9 +87,12 @@ jobs:
             adb shell run-as com.dotmusic.app ls -la /data/data/com.dotmusic.app/cache/ 2>/dev/null || true
             echo "--- debug.txt ---"
             adb shell run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/debug.txt 2>/dev/null || true
-            for f in screenshot_keypad.png screenshot_recents.png screenshot_people.png screenshot_stars.png screenshot_call.png debug.txt; do
-              adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/$f > /tmp/screenshots/$f 2>/dev/null || true
-            done
+            adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/screenshot_keypad.png > /tmp/screenshots/screenshot_keypad.png 2>/dev/null || true
+            adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/screenshot_recents.png > /tmp/screenshots/screenshot_recents.png 2>/dev/null || true
+            adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/screenshot_people.png > /tmp/screenshots/screenshot_people.png 2>/dev/null || true
+            adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/screenshot_stars.png > /tmp/screenshots/screenshot_stars.png 2>/dev/null || true
+            adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/screenshot_call.png > /tmp/screenshots/screenshot_call.png 2>/dev/null || true
+            adb exec-out run-as com.dotmusic.app cat /data/data/com.dotmusic.app/cache/debug.txt > /tmp/screenshots/debug.txt 2>/dev/null || true
             ls -la /tmp/screenshots/ || true
             true
       - name: Upload screenshots
