@@ -114,13 +114,16 @@ object MissedCalls {
                 if (seen == 0) {
                     context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
                 } else if (!appVisible) {
-                    postNotification(context, latestNumber!!)
+                    latestNumber?.let { postNotification(context, it) }
                 }
             }
         }.getOrNull()
     }
 
     private fun postNotification(context: Context, number: String) {
+        // A missed call is seen after the app has been in the background, so the channel may not
+        // exist yet on this install: make it here, not only when the app comes forward.
+        ensureChannel(context)
         val callIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
         callIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val launch = PendingIntent.getActivity(

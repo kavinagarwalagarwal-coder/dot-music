@@ -9,6 +9,7 @@ import android.os.Build
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
@@ -58,9 +59,13 @@ object Updates {
      */
     fun latest(): Release? = runCatching {
         val json = JSONObject(Net.get(INFO))
+        val code = json.getInt("versionCode")
+        // A release with no real version is not an update: installing it would only replace a
+        // working app with the same build and leave the update prompt up forever.
+        if (code <= 0) return@runCatching null
         Release(
-            json.getInt("versionCode"),
-            json.getString("versionName"),
+            code,
+            json.optString("versionName").ifBlank { code.toString() },
             json.optString("apk", "dotphone.apk")
         )
     }.getOrNull()
@@ -68,7 +73,24 @@ object Updates {
     /** Downloaded into the cache under the release's name; the installer reads it from there. */
     fun download(c: Context, release: Release): File {
         val apk = File(c.cacheDir, release.fileName)
-        Net.download(release.url, apk)
+        // Write beside the APK and move it into place only once it is whole, so a download that
+        // drops halfway can never be handed to the installer as a complete update.
+        val partial = File(c.cacheDir, release.fileName + ".part")
+        runCatching { partial.delete() }
+        try {
+            Net.download(release.url, partial)
+            if (partial.length() <= 0L) throw IOException("The update downloaded empty.")
+            if (!partial.renameTo(apk)) {
+                // Some phones refuse renameTo onto an existing file, so the old one is cleared
+                // first and the copy is the fallback.
+                runCatching { apk.delete() }
+                partial.copyTo(apk, overwrite = true)
+                if (!partial.delete()) partial.deleteOnExit()
+            }
+        } catch (e: Exception) {
+            runCatching { partial.delete() }
+            throw e
+        }
         return apk
     }
 
@@ -77,6 +99,8 @@ object Updates {
 
     /** Hand the APK to the system installer, which asks for confirmation. */
     fun install(c: Context, apk: File) {
+        // A missing or empty file would make the installer answer a confusing failure, or none.
+        if (!apk.isFile || apk.length() <= 0L) throw IOException("The update file is missing.")
         val installer = c.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(c.packageName)

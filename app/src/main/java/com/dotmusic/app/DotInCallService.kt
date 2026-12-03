@@ -78,17 +78,24 @@ class DotInCallService : InCallService() {
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Phone calls", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Incoming and ongoing calls"
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                }
-            )
+            // A channel the phone refuses is a quiet call notification, never a lost call.
+            runCatching {
+                val manager = getSystemService(NotificationManager::class.java)
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "Phone calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "Incoming and ongoing calls"
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    }
+                )
+            }
         }
     }
 
     private fun showCallNotification(call: Call) {
+        // A notification can be refused by the phone (a quiet channel, an OEM restriction); that
+        // must never take the call handling itself down.
+        runCatching {
+        ensureChannel()
         val incoming = call.state == Call.STATE_RINGING
         val handle = call.details.handle?.schemeSpecificPart.orEmpty().ifBlank { getString(R.string.unknown_caller) }
         val launch = PendingIntent.getActivity(
@@ -109,6 +116,7 @@ class DotInCallService : InCallService() {
             builder.addAction(action(R.string.answer, CallActions.ANSWER))
         }
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, builder.build())
+        }
     }
 
     private fun action(label: Int, action: String): Notification.Action {
@@ -121,7 +129,7 @@ class DotInCallService : InCallService() {
     }
 
     private fun broadcastCallChanged() {
-        sendBroadcast(Intent(ACTION_CALL_CHANGED).setPackage(packageName))
+        runCatching { sendBroadcast(Intent(ACTION_CALL_CHANGED).setPackage(packageName)) }
     }
 
     companion object {

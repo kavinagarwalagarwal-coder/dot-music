@@ -40,7 +40,8 @@ object Contacts {
             )?.use { cursor ->
                 val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                val photoIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
+                // A photo is nice to have: a provider that has no photo column still lists the number.
+                val photoIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
                 val seen = HashSet<String>()
                 while (cursor.moveToNext() && out.size < limit) {
                     val number = cursor.getString(numberIndex).orEmpty().trim()
@@ -50,7 +51,7 @@ object Contacts {
                         key = Store.key(number),
                         name = cursor.getString(nameIndex).orEmpty().trim().ifBlank { number },
                         number = number,
-                        photoUri = cursor.getString(photoIndex)
+                        photoUri = if (photoIndex >= 0) cursor.getString(photoIndex) else null
                     )
                 }
             }
@@ -108,7 +109,7 @@ object Contacts {
                 val idIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
                 val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                val photoIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
+                val photoIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
                 val idToNumbers = linkedMapOf<Long, MutableList<String>>()
                 val idToName = mutableMapOf<Long, String>()
                 val idToPhoto = mutableMapOf<Long, String?>()
@@ -118,7 +119,7 @@ object Contacts {
                     val number = cursor.getString(numberIndex).orEmpty().trim()
                     if (number.isBlank()) continue
                     if (Store.key(number).isEmpty()) continue
-                    val photo = cursor.getString(photoIndex)
+                    val photo = if (photoIndex >= 0) cursor.getString(photoIndex) else null
                     idToNumbers.getOrPut(id) { mutableListOf() }.add(number)
                     idToName.putIfAbsent(id, name)
                     idToPhoto.putIfAbsent(id, photo?.takeUnless { it.isBlank() })
@@ -183,7 +184,9 @@ object Contacts {
             val nameIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_NAME)
             val typeIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.TYPE)
             val dateIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.DATE)
-            val photoIndex = cursor.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_PHOTO_URI)
+            // The cached photo is not on every phone's log provider, so a missing column leaves
+            // the row without a photo instead of emptying the whole recents list.
+            val photoIndex = cursor.getColumnIndex(android.provider.CallLog.Calls.CACHED_PHOTO_URI)
             val durationIndex = cursor.getColumnIndex(android.provider.CallLog.Calls.DURATION)
             val simIndex = cursor.getColumnIndex("phone_account_label")
             while (cursor.moveToNext() && out.size < limit) {
@@ -194,7 +197,7 @@ object Contacts {
                     number = number,
                     type = cursor.getInt(typeIndex),
                     date = cursor.getLong(dateIndex),
-                    photoUri = cursor.getString(photoIndex),
+                    photoUri = if (photoIndex >= 0) cursor.getString(photoIndex) else null,
                     duration = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L,
                     sim = if (simIndex >= 0) cursor.getString(simIndex)?.takeUnless { it.isBlank() } else null
                 )

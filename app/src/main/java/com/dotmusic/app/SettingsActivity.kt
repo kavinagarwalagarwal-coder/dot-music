@@ -50,6 +50,7 @@ class SettingsActivity : Activity() {
     private lateinit var badgeRow: LinearLayout
     private lateinit var missedSoundRow: LinearLayout
     private val notes = HashMap<LinearLayout, TextView>()
+    private var pendingApk: File? = null
 
     private fun dp(v: Float) = Glass.px(this, v)
 
@@ -67,6 +68,7 @@ class SettingsActivity : Activity() {
         super.onResume()
         Glass.tapListener = { view -> if (::aura.isInitialized) aura.matrix.rippleFrom(view) }
         if (::phoneRow.isInitialized) refreshRows()
+        resumeUpdate()
     }
 
     override fun onPause() {
@@ -853,18 +855,11 @@ class SettingsActivity : Activity() {
                     return@runOnUiThread
                 }
                 if (Updates.canInstall(this)) {
-                    // Copying the APK into the installer's session belongs off the main thread.
-                    Updates.background {
-                        val failed = runCatching { Updates.install(this, apk) }.exceptionOrNull()
-                        if (failed != null) runOnUiThread {
-                            Toast.makeText(
-                                this,
-                                getString(R.string.update_install_failed, failed.message.orEmpty()),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
+                    installApk(apk)
                 } else {
+                    // Remembered so allowing installs continues the update instead of
+                    // downloading the whole APK again.
+                    pendingApk = apk
                     AlertDialog.Builder(this)
                         .setTitle(R.string.update_allow)
                         .setMessage(R.string.update_allow_note)
@@ -878,6 +873,29 @@ class SettingsActivity : Activity() {
                         .setNegativeButton(android.R.string.cancel, null)
                         .show()
                 }
+            }
+        }
+    }
+
+    /** After "allow installs from this source" the update carries on by itself. */
+    private fun resumeUpdate() {
+        val apk = pendingApk ?: return
+        if (!Updates.canInstall(this)) return
+        pendingApk = null
+        if (apk.isFile) installApk(apk)
+    }
+
+    /** Copying the APK into the installer's session belongs off the main thread. */
+    private fun installApk(apk: File) {
+        Updates.background {
+            val failed = runCatching { Updates.install(this, apk) }.exceptionOrNull()
+            if (failed != null) runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                Toast.makeText(
+                    this,
+                    getString(R.string.update_install_failed, failed.message.orEmpty()),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

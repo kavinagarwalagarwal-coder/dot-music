@@ -421,7 +421,7 @@ class DotCallActivity : Activity() {
                     if (letters.isNotEmpty()) addView(
                         Glass.text(this@DotCallActivity, letters, 7f, Glass.MUTED, dot = true, spacing = 0.12f)
                     )
-                    setOnClickListener { tone(this, digit.first()) }
+                    setOnClickListener { digit.firstOrNull()?.let { key -> tone(this, key) } }
                 }, LinearLayout.LayoutParams(0, dp(48f), 1f).apply { setMargins(dp(3f), dp(3f), dp(3f), dp(3f)) })
             }
             card.addView(row, LinearLayout.LayoutParams(-1, -2))
@@ -1019,11 +1019,15 @@ class DotCallActivity : Activity() {
         super.onStart()
         val filter = IntentFilter(DotInCallService.ACTION_CALL_CHANGED)
         filter.addAction(CallRecorderService.ACTION_STATE)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(changes, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(changes, filter)
+        // The screen still opens on the call if the phone refuses the registration; the per-second
+        // tick keeps it live.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(changes, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(changes, filter)
+            }
         }
         CallRecorder.onLevel = ::hearLevel
         handler.post(tick)

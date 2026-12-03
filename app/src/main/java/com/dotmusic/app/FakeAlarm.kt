@@ -97,7 +97,7 @@ object FakeAlarm {
             setContentIntent(pending)
             setFullScreenIntent(pending, true)
         }.build()
-        context.getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification)
+        runCatching { context.getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification) }
         // When Dot is already in front the alarm can reach the screen directly; the shared intent
         // and single-top keep both paths on one call screen.
         runCatching { context.startActivity(screen) }
@@ -147,7 +147,10 @@ object FakeAlarm {
             setSound(null, null)
             enableVibration(false)
         }
-        context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(channel)
+        // A refused channel is a quiet notification, not a practice call that never rings.
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(channel)
+        }
     }
 }

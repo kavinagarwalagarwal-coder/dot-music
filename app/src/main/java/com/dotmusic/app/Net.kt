@@ -28,6 +28,7 @@ object Net {
 
     /** Stream a URL into a file (a downloaded update); also off the main thread. */
     fun download(url: String, out: File, timeoutMs: Int = 60_000) {
+        out.parentFile?.mkdirs()
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
@@ -36,6 +37,10 @@ object Net {
             val code = c.responseCode
             if (code !in 200..299) throw IOException("HTTP $code")
             c.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+        } catch (e: Exception) {
+            // A half-written file is not a download: leave nothing behind that looks like one.
+            runCatching { out.delete() }
+            throw e
         } finally {
             c.disconnect()
         }

@@ -9,18 +9,22 @@ import android.telecom.CallScreeningService
  */
 class DotScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
-        val number = callDetails.handle?.schemeSpecificPart.orEmpty()
-        val key = Store.key(number)
-        val blocked = key.isNotEmpty() && Store.blocked(this).contains(key)
-        respondToCall(
-            callDetails,
-            CallResponse.Builder()
-                .setDisallowCall(blocked)
-                .setRejectCall(blocked)
-                .setSilenceCall(blocked)
-                .setSkipCallLog(false)
-                .setSkipNotification(blocked)
-                .build()
-        )
+        // Screening must never take the phone's own call handling down: if the answer cannot be
+        // sent, the call is simply allowed through untouched.
+        runCatching {
+            val number = callDetails.handle?.schemeSpecificPart.orEmpty()
+            val key = Store.key(number)
+            val blocked = key.isNotEmpty() && Store.blocked(this).contains(key)
+            respondToCall(
+                callDetails,
+                CallResponse.Builder()
+                    .setDisallowCall(blocked)
+                    .setRejectCall(blocked)
+                    .setSilenceCall(blocked)
+                    .setSkipCallLog(false)
+                    .setSkipNotification(blocked)
+                    .build()
+            )
+        }
     }
 }
